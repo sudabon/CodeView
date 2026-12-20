@@ -74,8 +74,9 @@ type TerminalEditorDoneMsg struct {
 
 // Options configures initial construction of the root app.Model.
 type Options struct {
-	Config        config.Config
-	RootDir       string
+	Config         config.Config
+	ConfigWarnings []config.Warning
+	RootDir        string
 	InitialFile   string
 	InitialView   string // "explorer" | "scm"
 	Logger        *Logger
@@ -99,9 +100,11 @@ type Model struct {
 	Theme       theme.Theme
 	PlainTheme  bool
 	Icons       theme.IconSet
-	Caps        termcap.Caps
-	Keys        KeyMap
-	Logger      *Logger
+	Caps            termcap.Caps
+	Keys            KeyMap
+	Logger          *Logger
+	StartupWarnings []string
+	themeWaiting    bool
 
 	Width       int
 	Height      int
@@ -122,7 +125,9 @@ type Model struct {
 	Help           overlay.HelpModal
 	ErrorModal     overlay.ErrorModal
 	Confirm        overlay.Confirm
+	QuickOpen      overlay.QuickOpen
 	HighlightCache *highlight.Cache
+	EditorConfig   *config.EditorConfigResolver
 
 	// Git integration and file watching state (M3/M4)
 	GitRunner        *git.Runner
@@ -230,17 +235,36 @@ func New(opts Options) Model {
 		execFn = tea.ExecProcess
 	}
 
+	keys, keyWarnings := BuildKeyMap(cat, cfg.Keymap)
+
+	var startupWarnings []string
+	for _, w := range opts.ConfigWarnings {
+		msg := w.String()
+		startupWarnings = append(startupWarnings, msg)
+		if opts.Logger != nil {
+			opts.Logger.Logf("config warning: %s", msg)
+		}
+	}
+	for _, kw := range keyWarnings {
+		startupWarnings = append(startupWarnings, kw)
+		if opts.Logger != nil {
+			opts.Logger.Logf("keymap warning: %s", kw)
+		}
+	}
+
 	return Model{
-		Cfg:         cfg,
-		RootDir:     opts.RootDir,
-		InitialFile: opts.InitialFile,
-		Cat:         cat,
-		Theme:       th,
-		PlainTheme:  opts.PlainTheme,
-		Icons:       icons,
-		Caps:        termcap.New(),
-		Keys:        DefaultKeyMap(cat),
-		Logger:      opts.Logger,
+		Cfg:             cfg,
+		RootDir:         opts.RootDir,
+		InitialFile:     opts.InitialFile,
+		Cat:             cat,
+		Theme:           th,
+		PlainTheme:      opts.PlainTheme,
+		Icons:           icons,
+		Caps:            termcap.New(),
+		Keys:            keys,
+		Logger:          opts.Logger,
+		StartupWarnings: startupWarnings,
+		themeWaiting:    cfg.UI.Theme == "auto" && !opts.PlainTheme,
 
 		Focus:     FocusSidebar,
 		prevFocus: FocusSidebar,
@@ -263,7 +287,9 @@ func New(opts Options) Model {
 		Help:           overlay.NewHelpModal(),
 		ErrorModal:     overlay.NewErrorModal(),
 		Confirm:        overlay.NewConfirm(),
+		QuickOpen:      overlay.NewQuickOpen(cat),
 		HighlightCache: highlight.NewCache(highlight.DefaultCacheCapacity),
+		EditorConfig:   config.NewEditorConfigResolver(),
 
 		GitRunner:    gitRunner,
 		WriteQueue:   writeQueue,
@@ -335,6 +361,11 @@ func (m Model) Init() tea.Cmd {
 		m.Explorer.Tree.LoadRootCmd(),
 		m.detectRepoCmd(),
 	}
+	if m.themeWaiting {
+		cmds = append(cmds, tea.Tick(termcap.InitialThemeWait, func(time.Time) tea.Msg {
+			return termcap.ThemeWaitTimeoutMsg{}
+		}))
+	}
 	if m.InitialFile != "" && m.initialLoadGen != 0 {
 		cmds = append(cmds, m.loadFileCmdWithGen(m.InitialFile, m.initialLoadGen))
 	}
@@ -347,7 +378,23 @@ func (m Model) Init() tea.Cmd {
 			})
 		}
 	}
+	if len(m.StartupWarnings) > 0 {
+		toastText := formatStartupWarningsToast(m.StartupWarnings)
+		cmds = append(cmds, func() tea.Msg {
+			return ToastMsg{Message: toastText, Kind: overlay.ToastWarning}
+		})
+	}
 	return tea.Batch(cmds...)
+}
+
+func formatStartupWarningsToast(warnings []string) string {
+	if len(warnings) == 0 {
+		return ""
+	}
+	if len(warnings) == 1 {
+		return warnings[0]
+	}
+	return warnings[0] + " (+" + strconv.Itoa(len(warnings)-1) + ")"
 }
 
 // CurrentRects returns the layout rectangles for the current terminal size and state.
@@ -374,11 +421,21 @@ func (m Model) editorContentHeight(r layout.Rects) int {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	defer CapturePanic(m.Logger)
 
+	if _, ok := msg.(termcap.ThemeWaitTimeoutMsg); ok {
+		m.themeWaiting = false
+		return m, nil
+	}
+
 	if caps, handled := m.Caps.Update(msg); handled {
 		prevLight := m.Theme.IsLight
 		m.Caps = caps
-		if m.Cfg.UI.Theme == "auto" && caps.HasBackgroundColor {
-			m.Theme = selectTheme(m.Cfg.UI.Theme, caps.HasDarkBackground, m.Cfg.UI.PaintBackground, m.PlainTheme)
+		if m.Cfg.UI.Theme == "auto" {
+			if caps.HasBackgroundColor {
+				m.themeWaiting = false
+				m.Theme = selectTheme(m.Cfg.UI.Theme, caps.HasDarkBackground, m.Cfg.UI.PaintBackground, m.PlainTheme)
+			} else if caps.Finalized {
+				m.themeWaiting = false
+			}
 			if m.Theme.IsLight != prevLight {
 				// Re-highlight active document if polarity switched.
 				if av := m.ActiveViewer(); av != nil && av.Kind == viewer.KindText {
@@ -411,6 +468,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var cmd tea.Cmd
 		m.Toast, cmd = m.Toast.Show(msg.Message, msg.Kind)
 		return m, cmd
+
+	case overlay.QuickOpenLoadedMsg:
+		m.QuickOpen = m.QuickOpen.ApplyLoaded(msg)
+		if msg.Err != nil && m.Logger != nil {
+			m.Logger.Logf("quickopen load error: %v", msg.Err)
+		}
+		return m, nil
 
 	case fstree.DirLoadedMsg:
 		r := m.CurrentRects()
@@ -625,11 +689,13 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// 1. Overlay / modal / input bar takes priority over global and component keys.
 	if m.Focus == FocusOverlay {
 		if m.Confirm.Active() {
-			var res *overlay.ConfirmResultMsg
-			m.Confirm, res = m.Confirm.HandleKey(msg)
-			if res != nil {
-				m.Focus = m.prevFocus
-				return m.handleConfirmResult(*res)
+			if canon, ok := m.matchDialogKey(msg); ok {
+				var res *overlay.ConfirmResultMsg
+				m.Confirm, res = m.Confirm.HandleKeyString(canon)
+				if res != nil {
+					m.Focus = m.prevFocus
+					return m.handleConfirmResult(*res)
+				}
 			}
 			return m, nil
 		}
@@ -640,6 +706,9 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				m.Focus = m.prevFocus
 			}
 			return m, nil
+		}
+		if m.QuickOpen.Active() {
+			return m.handleQuickOpenKey(msg, r)
 		}
 		if m.Help.Active() {
 			var closed bool
@@ -752,6 +821,9 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.adjustSidebarWidth(+1, r)
 		return m, nil
 
+	case key.Matches(msg, m.Keys.Global.QuickOpen):
+		return m.openQuickOpen()
+
 	case key.Matches(msg, m.Keys.Global.Reload):
 		return m, m.reloadAll()
 	}
@@ -765,6 +837,55 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	return m, nil
+}
+
+func (m Model) openQuickOpen() (tea.Model, tea.Cmd) {
+	m.prevFocus = m.Focus
+	var gen uint64
+	var focusCmd tea.Cmd
+	m.QuickOpen, gen, focusCmd = m.QuickOpen.Open()
+	m.Focus = FocusOverlay
+	loadCmd := overlay.LoadQuickOpenCmd(overlay.QuickOpenLoadOptions{
+		Gen:        gen,
+		RootDir:    m.RootDir,
+		RepoRoot:   m.Repo.RepoRoot,
+		GitEnabled: m.Repo.Enabled(),
+		Runner:     m.GitRunner,
+		Exclude:    m.Cfg.Explorer.Exclude,
+	})
+	return m, tea.Batch(focusCmd, loadCmd)
+}
+
+func (m Model) handleQuickOpenKey(msg tea.KeyPressMsg, r layout.Rects) (tea.Model, tea.Cmd) {
+	g := m.QuickOpen.Geometry(r.Editor, m.Width, m.Height)
+	switch {
+	case key.Matches(msg, m.Keys.QuickOpen.Close):
+		m.QuickOpen = m.QuickOpen.Close()
+		m.Focus = m.prevFocus
+		return m, nil
+	case key.Matches(msg, m.Keys.QuickOpen.Up):
+		m.QuickOpen = m.QuickOpen.MoveUp(g.ListRows)
+		return m, nil
+	case key.Matches(msg, m.Keys.QuickOpen.Down):
+		m.QuickOpen = m.QuickOpen.MoveDown(g.ListRows)
+		return m, nil
+	case key.Matches(msg, m.Keys.QuickOpen.Open):
+		cand, ok := m.QuickOpen.Selected()
+		if !ok {
+			return m, nil
+		}
+		m.QuickOpen = m.QuickOpen.Close()
+		m.Focus = FocusEditor
+		if r.DrawerMode {
+			m.LayoutState.DrawerOpen = false
+		}
+		openCmd := m.openPinnedFile(cand.AbsPath)
+		revealCmd := m.triggerAutoReveal(m.CurrentRects())
+		return m, tea.Batch(openCmd, revealCmd)
+	}
+	var cmd tea.Cmd
+	m.QuickOpen, cmd = m.QuickOpen.UpdateInput(msg)
+	return m, cmd
 }
 
 func (m Model) handleEditorInput(msg tea.KeyPressMsg, r layout.Rects) (tea.Model, tea.Cmd) {
@@ -826,43 +947,48 @@ func (m Model) handleEditorInput(msg tea.KeyPressMsg, r layout.Rects) (tea.Model
 func (m Model) handleSidebarKey(msg tea.KeyPressMsg, r layout.Rects) (tea.Model, tea.Cmd) {
 	if m.ActivityBar.Active == activitybar.ViewSCM {
 		switch {
-		case key.Matches(msg, m.Keys.Sidebar.CopyRelPath):
+		case key.Matches(msg, m.Keys.SCMNav.CopyRelPath):
 			return m, m.copySelectedSCMPath(false)
-		case key.Matches(msg, m.Keys.Sidebar.CopyAbsPath):
+		case key.Matches(msg, m.Keys.SCMNav.CopyAbsPath):
 			return m, m.copySelectedSCMPath(true)
-		case key.Matches(msg, m.Keys.Sidebar.OpenDefault):
+		case key.Matches(msg, m.Keys.SCMNav.OpenDefault):
 			return m, m.openExternalFromSCM(false)
-		case key.Matches(msg, m.Keys.Sidebar.OpenAlternate):
+		case key.Matches(msg, m.Keys.SCMNav.OpenAlternate):
 			return m, m.openExternalFromSCM(true)
 		}
-		var act scm.Action
-		m.SCM, act = m.SCM.HandleKey(msg.String(), scm.ViewportHeight(r.Sidebar.H))
-		return m, m.applySCMAction(act, r)
+		if canon, ok := m.matchSCMKey(msg); ok {
+			var act scm.Action
+			m.SCM, act = m.SCM.HandleKey(canon, scm.ViewportHeight(r.Sidebar.H))
+			return m, m.applySCMAction(act, r)
+		}
+		return m, nil
 	}
 
-	k := msg.String()
-	if k == "esc" && m.Explorer.Tree.Filter != "" {
+	if msg.String() == "esc" && m.Explorer.Tree.Filter != "" {
 		m.FilterInput = m.FilterInput.Close()
 		m.Explorer = m.Explorer.SetFilter("", m.treeViewportHeight(r))
 		return m, nil
 	}
 
 	switch {
-	case key.Matches(msg, m.Keys.Sidebar.CopyRelPath):
+	case key.Matches(msg, m.Keys.ExplorerNav.CopyRelPath):
 		return m, m.copySelectedExplorerPath(false)
-	case key.Matches(msg, m.Keys.Sidebar.CopyAbsPath):
+	case key.Matches(msg, m.Keys.ExplorerNav.CopyAbsPath):
 		return m, m.copySelectedExplorerPath(true)
-	case key.Matches(msg, m.Keys.Sidebar.OpenDefault):
+	case key.Matches(msg, m.Keys.ExplorerNav.OpenDefault):
 		return m, m.openExternalFromSidebar(false)
-	case key.Matches(msg, m.Keys.Sidebar.OpenAlternate):
+	case key.Matches(msg, m.Keys.ExplorerNav.OpenAlternate):
 		return m, m.openExternalFromSidebar(true)
 	}
 
-	var cmd tea.Cmd
-	var act explorer.Action
-	m.Explorer, cmd, act = m.Explorer.HandleKey(k, m.treeViewportHeight(r))
-	actCmd := m.applyExplorerAction(act, r)
-	return m, tea.Batch(cmd, actCmd)
+	if canon, ok := m.matchExplorerKey(msg); ok {
+		var cmd tea.Cmd
+		var act explorer.Action
+		m.Explorer, cmd, act = m.Explorer.HandleKey(canon, m.treeViewportHeight(r))
+		actCmd := m.applyExplorerAction(act, r)
+		return m, tea.Batch(cmd, actCmd)
+	}
+	return m, nil
 }
 
 func (m Model) handleEditorKey(msg tea.KeyPressMsg, r layout.Rects) (tea.Model, tea.Cmd) {
@@ -943,10 +1069,12 @@ func (m Model) handleEditorKey(msg tea.KeyPressMsg, r layout.Rects) (tea.Model, 
 	}
 
 	if av := m.ActiveViewer(); av != nil {
-		if av.IsConflict && msg.String() == "s" {
+		if av.IsConflict && key.Matches(msg, m.Keys.Diff.Stage) {
 			return m, m.requestStageConflictFile(av.Path)
 		}
-		*av = av.HandleKeyWithWidth(msg.String(), r.Content.W, contentH)
+		if canon, ok := m.matchEditorNavKey(msg); ok {
+			*av = av.HandleKeyWithWidth(canon, r.Content.W, contentH)
+		}
 	} else if ad := m.ActiveDiff(); ad != nil {
 		switch {
 		case key.Matches(msg, m.Keys.Diff.ToggleLayout):
@@ -973,9 +1101,153 @@ func (m Model) handleEditorKey(msg tea.KeyPressMsg, r layout.Rects) (tea.Model, 
 			}
 			return m, m.enqueueUnstagePaths(paths)
 		}
-		*ad = ad.HandleKeyWithWidth(msg.String(), r.Content.W, contentH)
+		if canon, ok := m.matchEditorNavKey(msg); ok {
+			*ad = ad.HandleKeyWithWidth(canon, r.Content.W, contentH)
+		}
 	}
 	return m, nil
+}
+
+func (m Model) matchDialogKey(msg tea.KeyPressMsg) (string, bool) {
+	switch {
+	case key.Matches(msg, m.Keys.Dialog.Confirm):
+		return "y", true
+	case key.Matches(msg, m.Keys.Dialog.Cancel):
+		return "n", true
+	case key.Matches(msg, m.Keys.Dialog.SelectConfirm):
+		return "left", true
+	case key.Matches(msg, m.Keys.Dialog.SelectCancel):
+		return "right", true
+	case key.Matches(msg, m.Keys.Dialog.ToggleButton):
+		return "tab", true
+	case key.Matches(msg, m.Keys.Dialog.Submit):
+		return "enter", true
+	default:
+		return "", false
+	}
+}
+
+func (m Model) matchExplorerKey(msg tea.KeyPressMsg) (string, bool) {
+	switch {
+	case key.Matches(msg, m.Keys.ExplorerNav.Down):
+		return "j", true
+	case key.Matches(msg, m.Keys.ExplorerNav.Up):
+		return "k", true
+	case key.Matches(msg, m.Keys.ExplorerNav.Top):
+		return "g", true
+	case key.Matches(msg, m.Keys.ExplorerNav.Bottom):
+		return "G", true
+	case key.Matches(msg, m.Keys.ExplorerNav.HalfPageDown):
+		return "ctrl+d", true
+	case key.Matches(msg, m.Keys.ExplorerNav.HalfPageUp):
+		return "ctrl+u", true
+	case key.Matches(msg, m.Keys.ExplorerNav.PageDown):
+		return "pgdown", true
+	case key.Matches(msg, m.Keys.ExplorerNav.PageUp):
+		return "pgup", true
+	case key.Matches(msg, m.Keys.Explorer.Expand):
+		return "l", true
+	case key.Matches(msg, m.Keys.Explorer.Collapse):
+		return "h", true
+	case key.Matches(msg, m.Keys.Explorer.Open):
+		return "enter", true
+	case key.Matches(msg, m.Keys.Explorer.Preview):
+		return "space", true
+	case key.Matches(msg, m.Keys.Explorer.Filter):
+		return "/", true
+	case key.Matches(msg, m.Keys.Explorer.ToggleHidden):
+		return ".", true
+	case key.Matches(msg, m.Keys.Explorer.ToggleIgnored):
+		return "I", true
+	case key.Matches(msg, m.Keys.Explorer.CollapseAll):
+		return "C", true
+	default:
+		return "", false
+	}
+}
+
+func (m Model) matchSCMKey(msg tea.KeyPressMsg) (string, bool) {
+	switch {
+	case key.Matches(msg, m.Keys.SCMNav.Down):
+		return "j", true
+	case key.Matches(msg, m.Keys.SCMNav.Up):
+		return "k", true
+	case key.Matches(msg, m.Keys.SCMNav.Top):
+		return "g", true
+	case key.Matches(msg, m.Keys.SCMNav.Bottom):
+		return "G", true
+	case key.Matches(msg, m.Keys.SCMNav.HalfPageDown):
+		return "ctrl+d", true
+	case key.Matches(msg, m.Keys.SCMNav.HalfPageUp):
+		return "ctrl+u", true
+	case key.Matches(msg, m.Keys.SCMNav.PageDown):
+		return "pgdown", true
+	case key.Matches(msg, m.Keys.SCMNav.PageUp):
+		return "pgup", true
+	case key.Matches(msg, m.Keys.SCM.OpenDiff):
+		return "enter", true
+	case key.Matches(msg, m.Keys.SCM.PreviewDiff):
+		return "space", true
+	case key.Matches(msg, m.Keys.SCM.OpenFile):
+		return "o", true
+	case key.Matches(msg, m.Keys.SCM.Stage):
+		return "s", true
+	case key.Matches(msg, m.Keys.SCM.Unstage):
+		return "u", true
+	case key.Matches(msg, m.Keys.SCM.StageAll):
+		return "S", true
+	case key.Matches(msg, m.Keys.SCM.UnstageAll):
+		return "U", true
+	case key.Matches(msg, m.Keys.SCM.Discard):
+		return "d", true
+	case key.Matches(msg, m.Keys.SCM.DiscardAll):
+		return "D", true
+	case key.Matches(msg, m.Keys.SCM.ToggleView):
+		return "t", true
+	case key.Matches(msg, m.Keys.SCM.Collapse):
+		return "h", true
+	case key.Matches(msg, m.Keys.SCM.Expand):
+		return "l", true
+	default:
+		return "", false
+	}
+}
+
+func (m Model) matchEditorNavKey(msg tea.KeyPressMsg) (string, bool) {
+	switch {
+	case key.Matches(msg, m.Keys.Viewer.Down):
+		return "j", true
+	case key.Matches(msg, m.Keys.Viewer.Up):
+		return "k", true
+	case key.Matches(msg, m.Keys.Viewer.HalfPageDown):
+		return "ctrl+d", true
+	case key.Matches(msg, m.Keys.Viewer.HalfPageUp):
+		return "ctrl+u", true
+	case key.Matches(msg, m.Keys.Viewer.PageDown):
+		return "pgdown", true
+	case key.Matches(msg, m.Keys.Viewer.PageUp):
+		return "pgup", true
+	case key.Matches(msg, m.Keys.Viewer.Top):
+		return "g", true
+	case key.Matches(msg, m.Keys.Viewer.Bottom):
+		return "G", true
+	case key.Matches(msg, m.Keys.Viewer.ScrollRight):
+		return "l", true
+	case key.Matches(msg, m.Keys.Viewer.ScrollLeft):
+		return "h", true
+	case key.Matches(msg, m.Keys.Viewer.NextMatch):
+		return "n", true
+	case key.Matches(msg, m.Keys.Viewer.PrevMatch):
+		return "N", true
+	case key.Matches(msg, m.Keys.Viewer.ToggleWrap):
+		return "w", true
+	case key.Matches(msg, m.Keys.Diff.NextHunk):
+		return "]", true
+	case key.Matches(msg, m.Keys.Diff.PrevHunk):
+		return "[", true
+	default:
+		return "", false
+	}
 }
 
 func (m *Model) triggerAutoReveal(r layout.Rects) tea.Cmd {
@@ -1162,6 +1434,9 @@ func (m *Model) adjustSidebarWidth(delta int, r layout.Rects) {
 }
 
 func (m *Model) reloadAll() tea.Cmd {
+	if m.EditorConfig != nil {
+		m.EditorConfig.Clear()
+	}
 	cmds := []tea.Cmd{m.Explorer.Tree.ReloadExpandedCmd()}
 	if m.Repo.Enabled() {
 		if stCmd := m.requestGitStatusCmd(); stCmd != nil {
@@ -1220,7 +1495,14 @@ func (m *Model) applyExplorerAction(act explorer.Action, r layout.Rects) tea.Cmd
 
 func (m Model) loadFileCmdWithGen(absPath string, gen uint64) tea.Cmd {
 	rel := m.breadcrumbRelPath(absPath)
-	return viewer.LoadFileCmd(absPath, rel, m.Cfg.Editor.MaxFileSizeMB, gen)
+	ec := m.EditorConfig
+	defaultTabSize := m.Cfg.Editor.TabSize
+	return viewer.LoadFileWithTabSizeCmd(absPath, rel, m.Cfg.Editor.MaxFileSizeMB, gen, func(p string) int {
+		if ec == nil {
+			return defaultTabSize
+		}
+		return ec.TabSize(p, defaultTabSize)
+	})
 }
 
 func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
@@ -1231,6 +1513,27 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 			if res != nil {
 				m.Focus = m.prevFocus
 				return m.handleConfirmResult(*res)
+			}
+		}
+		return m, nil
+	}
+	if m.Focus == FocusOverlay && m.QuickOpen.Active() {
+		if msg.Button == tea.MouseLeft {
+			r := m.CurrentRects()
+			var cand *overlay.QuickOpenCandidate
+			var dismissed bool
+			m.QuickOpen, cand, dismissed = m.QuickOpen.HandleClick(msg.X, msg.Y, r.Editor, m.Width, m.Height)
+			if cand != nil {
+				m.Focus = FocusEditor
+				if r.DrawerMode {
+					m.LayoutState.DrawerOpen = false
+				}
+				openCmd := m.openPinnedFile(cand.AbsPath)
+				revealCmd := m.triggerAutoReveal(m.CurrentRects())
+				return m, tea.Batch(openCmd, revealCmd)
+			}
+			if dismissed {
+				m.Focus = m.prevFocus
 			}
 		}
 		return m, nil
@@ -1411,6 +1714,11 @@ func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	r := m.CurrentRects()
+	if m.Focus == FocusOverlay && m.QuickOpen.Active() {
+		g := m.QuickOpen.Geometry(r.Editor, m.Width, m.Height)
+		m.QuickOpen = m.QuickOpen.ScrollWheel(delta, g.ListRows)
+		return m, nil
+	}
 	reg, _, _ := r.HitTest(msg.X, msg.Y)
 	// Wheel scrolls the region under the pointer WITHOUT moving focus.
 	switch reg {
@@ -1434,7 +1742,10 @@ func (m Model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 func (m Model) View() tea.View {
 	defer CapturePanic(m.Logger)
 
-	content := m.RenderString()
+	content := ""
+	if !m.themeWaiting {
+		content = m.RenderString()
+	}
 	v := tea.NewView(content)
 	v.AltScreen = true
 	v.ReportFocus = true
@@ -1448,7 +1759,11 @@ func (m Model) View() tea.View {
 	if m.Focus == FocusOverlay {
 		r := m.CurrentRects()
 		if !r.TooSmall {
-			if m.FilterInput.Active() && !r.Sidebar.Empty() {
+			if m.QuickOpen.Active() {
+				if cx, cy, ok := m.QuickOpen.CursorPosition(r.Editor, m.Width, m.Height); ok {
+					v.Cursor = tea.NewCursor(cx, cy)
+				}
+			} else if m.FilterInput.Active() && !r.Sidebar.Empty() {
 				cx := r.Sidebar.X + min(m.FilterInput.CursorX(), max(r.Sidebar.W-1, 0))
 				cy := r.Sidebar.Y + r.Sidebar.H - 1
 				v.Cursor = tea.NewCursor(cx, cy)
@@ -1602,6 +1917,9 @@ func (m Model) RenderString() string {
 	rows[bodyH] = m.StatusBar.ViewWithGit(r.StatusBar.W, m.currentGitInfo(), m.Icons, m.Toast, fileInfo, m.Theme)
 
 	frame := strings.Join(rows, "\n")
+	if m.QuickOpen.Active() {
+		frame = m.QuickOpen.Overlay(frame, r.Editor, m.Width, m.Height, m.Theme)
+	}
 	if m.Help.Active() {
 		frame = m.Help.Overlay(frame, m.Width, m.Height, m.Theme)
 	}

@@ -1,0 +1,24 @@
+|E  EXPLORER            - R | model.go ×                                                            
+    v PROJECT               | internal › app › model.go                                             
+ G  > cmd                   | 1  package app                                                        
+    > internal              | 2                                                                     
+      app.bin               | 3  type Model struct {                                                
+      logo.png              | 4  │   Name string                                                    
+      README.md             | 5  }                                                                  
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                                                               Ln 1/5  Tab:4  UTF-8  LF  Go  ?:help 

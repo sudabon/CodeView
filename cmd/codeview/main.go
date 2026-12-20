@@ -49,11 +49,12 @@ func launchTUI(parsed ParsedCLI) (exitCode int) {
 	logger.Logf("starting codeview root=%q initialFile=%q view=%q", parsed.RootDir, parsed.InitialFile, parsed.View)
 
 	model := app.New(app.Options{
-		Config:      parsed.Config,
-		RootDir:     parsed.RootDir,
-		InitialFile: parsed.InitialFile,
-		InitialView: parsed.View,
-		Logger:      logger,
+		Config:         parsed.Config,
+		ConfigWarnings: parsed.ConfigWarnings,
+		RootDir:        parsed.RootDir,
+		InitialFile:    parsed.InitialFile,
+		InitialView:    parsed.View,
+		Logger:         logger,
 	})
 
 	p := tea.NewProgram(model)

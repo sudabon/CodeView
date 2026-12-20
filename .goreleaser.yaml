@@ -1,0 +1,78 @@
+version: 2
+
+project_name: codeview
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: codeview-darwin-arm64
+    main: ./cmd/codeview
+    binary: codeview
+    env:
+      - CGO_ENABLED=1
+      - CGO_CFLAGS=-arch arm64
+      - CGO_LDFLAGS=-arch arm64
+    goos:
+      - darwin
+    goarch:
+      - arm64
+    ldflags:
+      - -s -w
+      - -X main.version={{.Version}}
+      - -X main.commit={{.ShortCommit}}
+      - -X main.date={{.Date}}
+
+  - id: codeview-darwin-amd64
+    main: ./cmd/codeview
+    binary: codeview
+    env:
+      - CGO_ENABLED=1
+      - CGO_CFLAGS=-arch x86_64
+      - CGO_LDFLAGS=-arch x86_64
+    goos:
+      - darwin
+    goarch:
+      - amd64
+    ldflags:
+      - -s -w
+      - -X main.version={{.Version}}
+      - -X main.commit={{.ShortCommit}}
+      - -X main.date={{.Date}}
+
+  - id: codeview-linux
+    main: ./cmd/codeview
+    binary: codeview
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+      - -X main.version={{.Version}}
+      - -X main.commit={{.ShortCommit}}
+      - -X main.date={{.Date}}
+
+archives:
+  - formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - LICENSE
+      - docs/keymap.md
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"

@@ -42,13 +42,14 @@ type Options struct {
 // ChangedMsg is the Bubble Tea message produced from a debounced watch Batch
 // after applying SPEC §13.2 classification rules.
 type ChangedMsg struct {
-	Paths            []string
-	IsPoll           bool
-	StatusNeeded     bool
-	ClearIgnoreCache bool
-	ReloadDirs       []string
-	ReloadTabs       []string
-	AffectedNFC      map[string]bool
+	Paths                  []string
+	IsPoll                 bool
+	StatusNeeded           bool
+	ClearIgnoreCache       bool
+	ClearEditorConfigCache bool
+	ReloadDirs             []string
+	ReloadTabs             []string
+	AffectedNFC            map[string]bool
 }
 
 // ClassifyContext provides the current workbench state needed to classify
@@ -140,6 +141,9 @@ func Classify(paths []string, ctx ClassifyContext) ChangedMsg {
 		if base == ".gitignore" {
 			msg.ClearIgnoreCache = true
 			msg.StatusNeeded = true
+		}
+		if base == ".editorconfig" {
+			msg.ClearEditorConfigCache = true
 		}
 
 		// Check expanded directory match (either direct child or directory itself).

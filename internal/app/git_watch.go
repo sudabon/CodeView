@@ -534,6 +534,16 @@ func (m Model) handleWatchChanged(msg watch.ChangedMsg) (Model, tea.Cmd) {
 	var cmds []tea.Cmd
 	r := m.CurrentRects()
 
+	if msg.ClearEditorConfigCache && m.EditorConfig != nil {
+		m.EditorConfig.Clear()
+		for i := range m.Tabs.Tabs {
+			t := &m.Tabs.Tabs[i]
+			if t.Kind == tabs.TabFile && t.Path != "" {
+				t.Viewer.TabSize = m.EditorConfig.TabSize(t.Path, m.Cfg.Editor.TabSize)
+			}
+		}
+	}
+
 	if msg.ClearIgnoreCache && m.Repo.Enabled() {
 		m.IgnoreCacheGen++
 		m.Explorer.ClearIgnoredCache(m.treeViewportHeight(r))

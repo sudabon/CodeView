@@ -17,6 +17,7 @@ import (
 	"github.com/sudabon/codeview/internal/fstree"
 	"github.com/sudabon/codeview/internal/git"
 	"github.com/sudabon/codeview/internal/highlight"
+	"github.com/sudabon/codeview/internal/overlay"
 	"github.com/sudabon/codeview/internal/sidebar/activitybar"
 )
 
@@ -77,7 +78,8 @@ func (h *harness) execImmediate(cmd tea.Cmd) {
 			h.execImmediate(sub)
 		}
 	case fstree.DirLoadedMsg, viewer.FileLoadedMsg, highlight.DoneMsg, ToastMsg,
-		RepoDetectedMsg, git.StatusMsg, git.IgnoredMsg, git.DiffMsg, FileStatMsg:
+		RepoDetectedMsg, git.StatusMsg, git.IgnoredMsg, git.DiffMsg, FileStatMsg,
+		overlay.QuickOpenLoadedMsg:
 		nextCmd := h.send(v)
 		h.execImmediate(nextCmd)
 	}

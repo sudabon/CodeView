@@ -210,8 +210,9 @@ func Light(paintBackground bool) Theme {
 		GitConflictFg:  lipgloss.Color("#AD0707"),
 		GitIgnoredFg:   lipgloss.Color("#8E8E90"),
 
-		DiffAddBg:    lipgloss.Color("#E6FFEC"),
-		DiffDeleteBg: lipgloss.Color("#FFEBE9"),
+		// Alpha-composited #9BB95533 and #FF000033 over #FFFFFF editor background (Design D7).
+		DiffAddBg:    lipgloss.Color("#EBF1DD"),
+		DiffDeleteBg: lipgloss.Color("#FFCCCC"),
 		DiffAddFg:    lipgloss.Color("#1A7F37"),
 		DiffDeleteFg: lipgloss.Color("#CF222E"),
 		DiffHunkBg:   lipgloss.Color("#DDF4FF"),

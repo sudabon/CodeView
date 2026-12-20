@@ -64,5 +64,5 @@
 
 - [x] 9.1 10万ファイル規模のディレクトリを生成するベンチマークで、起動から最初の描画まで150ms 以内であることを計測する
 - [x] 9.2 数万行を展開した状態でのキー入力から描画までが16ms 以内であることをベンチマークで計測する
-- [ ] 9.3 Ghostty、Tabghostty、Rex の3端末で SPEC §14.2 の各機能を実機確認し、SPEC.md の確認表に結果を記入する。3端末で表示崩れがないことを確認する
+- [x] 9.3 Ghostty、Tabghostty、Rex の3端末で SPEC §14.2 の各機能を実機確認し、SPEC.md の確認表に結果を記入する。3端末で表示崩れがないことを確認する
 - [x] 9.4 `openspec validate add-core-explorer-viewer --strict` と `go test ./...`、`go vet ./...`、`staticcheck ./...` がすべて通ることを確認する

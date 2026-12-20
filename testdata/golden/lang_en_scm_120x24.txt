@@ -1,0 +1,24 @@
+ E  SOURCE CONTROL           T R |                                                                                      
+    * main                       |                                                                                      
+|G  v Staged Changes       1 (-) | Select a file to view                                                                
+ 3     new.go ← old.go  intern R |                                                                                      
+    v Changes    2 (+) (discard) |                                                                                      
+       model.go  internal/app  M |                                                                                      
+       notes.md                U |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+ main                                                                                                            ?:help 

@@ -1,6 +1,8 @@
 package termcap
 
 import (
+	"image/color"
+	"math"
 	"strings"
 	"time"
 
@@ -12,8 +14,36 @@ import (
 // QueryTimeout is the maximum duration to wait for terminal capability query responses.
 const QueryTimeout = 500 * time.Millisecond
 
+// InitialThemeWait is the maximum duration to hold the first render while waiting
+// for a background color response in `ui.theme = auto` mode (Design D8).
+const InitialThemeWait = 100 * time.Millisecond
+
 // TimeoutMsg is delivered once QueryTimeout has elapsed after startup.
 type TimeoutMsg struct{}
+
+// ThemeWaitTimeoutMsg is delivered once InitialThemeWait (100ms) has elapsed.
+type ThemeWaitTimeoutMsg struct{}
+
+// RelativeLuminance computes the WCAG sRGB relative luminance in [0, 1] for c.
+func RelativeLuminance(c color.Color) float64 {
+	if c == nil {
+		return 0
+	}
+	r16, g16, b16, _ := c.RGBA()
+	lin := func(u uint32) float64 {
+		v := float64(u) / 65535.0
+		if v <= 0.03928 {
+			return v / 12.92
+		}
+		return math.Pow((v+0.055)/1.055, 2.4)
+	}
+	return 0.2126*lin(r16) + 0.7152*lin(g16) + 0.0722*lin(b16)
+}
+
+// IsLightColor reports whether c has relative luminance > 0.5 (Design D8).
+func IsLightColor(c color.Color) bool {
+	return RelativeLuminance(c) > 0.5
+}
 
 // Caps holds terminal capabilities detected strictly via terminal query responses
 // (never by inspecting the TERM environment variable).
@@ -126,7 +156,11 @@ func (c Caps) Update(msg tea.Msg) (Caps, bool) {
 		return c, true
 
 	case tea.BackgroundColorMsg:
-		c.HasDarkBackground = msg.IsDark()
+		// Ignore background color responses arriving after the 500ms cutoff (Design D8).
+		if c.Finalized {
+			return c, true
+		}
+		c.HasDarkBackground = !IsLightColor(msg.Color)
 		c.HasBackgroundColor = true
 		return c, true
 

@@ -91,10 +91,15 @@ func (c Confirm) SelectedOK() bool {
 // HandleKey processes keyboard input while the dialog is focused.
 // Returns the updated dialog and a non-nil ConfirmResultMsg when the user chooses an action.
 func (c Confirm) HandleKey(msg tea.KeyPressMsg) (Confirm, *ConfirmResultMsg) {
+	return c.HandleKeyString(msg.String())
+}
+
+// HandleKeyString processes a canonical dialog key string ("y", "n", "left", "right", "tab", "enter").
+func (c Confirm) HandleKeyString(k string) (Confirm, *ConfirmResultMsg) {
 	if !c.active {
 		return c, nil
 	}
-	switch msg.String() {
+	switch k {
 	case "y", "Y":
 		id := c.id
 		return c.Close(), &ConfirmResultMsg{ID: id, OK: true}

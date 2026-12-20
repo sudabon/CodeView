@@ -89,6 +89,7 @@ const (
 	KeyDescToggleSidebar    Key = "key.global.toggle_sidebar"
 	KeyDescSidebarNarrower  Key = "key.global.sidebar_narrower"
 	KeyDescSidebarWider     Key = "key.global.sidebar_wider"
+	KeyDescQuickOpen        Key = "key.global.quick_open"
 	KeyDescReload           Key = "key.global.reload"
 	KeyDescHelp             Key = "key.global.help"
 	KeyDescQuit             Key = "key.global.quit"
@@ -122,6 +123,8 @@ const (
 	KeyDescSCMPreviewDiff   Key = "key.scm.preview_diff"
 	KeyDescSCMOpenFile      Key = "key.scm.open_file"
 	KeyDescSCMToggleSection Key = "key.scm.toggle_section"
+	KeyDescSCMExpand        Key = "key.scm.expand"
+	KeyDescSCMCollapse      Key = "key.scm.collapse"
 	KeyDescSCMStage         Key = "key.scm.stage"
 	KeyDescSCMUnstage       Key = "key.scm.unstage"
 	KeyDescSCMStageAll      Key = "key.scm.stage_all"
@@ -147,6 +150,24 @@ const (
 	KeyDescTabPrev          Key = "key.tabs.prev"
 	KeyDescTabClose         Key = "key.tabs.close"
 	KeyDescTabPin           Key = "key.tabs.pin"
+
+	KeyDescDialogConfirm       Key = "key.dialog.confirm"
+	KeyDescDialogCancel        Key = "key.dialog.cancel"
+	KeyDescDialogSelectConfirm Key = "key.dialog.select_confirm"
+	KeyDescDialogSelectCancel  Key = "key.dialog.select_cancel"
+	KeyDescDialogToggleButton  Key = "key.dialog.toggle_button"
+	KeyDescDialogSubmit        Key = "key.dialog.submit"
+
+	KeyDescQuickOpenUp    Key = "key.quickopen.up"
+	KeyDescQuickOpenDown  Key = "key.quickopen.down"
+	KeyDescQuickOpenOpen  Key = "key.quickopen.open"
+	KeyDescQuickOpenClose Key = "key.quickopen.close"
+
+	KeyQuickOpenTitle       Key = "quickopen.title"
+	KeyQuickOpenPlaceholder Key = "quickopen.placeholder"
+	KeyQuickOpenLoading     Key = "quickopen.loading"
+	KeyQuickOpenEmpty       Key = "quickopen.empty"
+	KeyQuickOpenTruncated   Key = "quickopen.truncated"
 )
 
 var allKeys = []Key{
@@ -221,6 +242,7 @@ var allKeys = []Key{
 	KeyDescToggleSidebar,
 	KeyDescSidebarNarrower,
 	KeyDescSidebarWider,
+	KeyDescQuickOpen,
 	KeyDescReload,
 	KeyDescHelp,
 	KeyDescQuit,
@@ -251,6 +273,8 @@ var allKeys = []Key{
 	KeyDescSCMPreviewDiff,
 	KeyDescSCMOpenFile,
 	KeyDescSCMToggleSection,
+	KeyDescSCMExpand,
+	KeyDescSCMCollapse,
 	KeyDescSCMStage,
 	KeyDescSCMUnstage,
 	KeyDescSCMStageAll,
@@ -274,6 +298,21 @@ var allKeys = []Key{
 	KeyDescTabPrev,
 	KeyDescTabClose,
 	KeyDescTabPin,
+	KeyDescDialogConfirm,
+	KeyDescDialogCancel,
+	KeyDescDialogSelectConfirm,
+	KeyDescDialogSelectCancel,
+	KeyDescDialogToggleButton,
+	KeyDescDialogSubmit,
+	KeyDescQuickOpenUp,
+	KeyDescQuickOpenDown,
+	KeyDescQuickOpenOpen,
+	KeyDescQuickOpenClose,
+	KeyQuickOpenTitle,
+	KeyQuickOpenPlaceholder,
+	KeyQuickOpenLoading,
+	KeyQuickOpenEmpty,
+	KeyQuickOpenTruncated,
 }
 
 var jaCatalog = map[Key]string{
@@ -359,6 +398,7 @@ var jaCatalog = map[Key]string{
 	KeyDescToggleSidebar:       "サイドバーの表示 / 非表示",
 	KeyDescSidebarNarrower:     "サイドバー幅を狭める",
 	KeyDescSidebarWider:        "サイドバー幅を広げる",
+	KeyDescQuickOpen:           "Quick Open を開く",
 	KeyDescReload:              "再読み込み",
 	KeyDescHelp:                "ヘルプを表示",
 	KeyDescQuit:                "終了",
@@ -389,6 +429,8 @@ var jaCatalog = map[Key]string{
 	KeyDescSCMPreviewDiff:       "差分をプレビュー",
 	KeyDescSCMOpenFile:          "ファイル本体を開く",
 	KeyDescSCMToggleSection:     "セクション / フォルダの開閉",
+	KeyDescSCMExpand:            "セクション / フォルダを展開",
+	KeyDescSCMCollapse:          "セクション / フォルダを折りたたむ",
 	KeyDescSCMStage:             "ステージ",
 	KeyDescSCMUnstage:           "アンステージ",
 	KeyDescSCMStageAll:          "変更をすべてステージ",
@@ -412,6 +454,183 @@ var jaCatalog = map[Key]string{
 	KeyDescTabPrev:             "前のタブへ切替",
 	KeyDescTabClose:            "タブを閉じる",
 	KeyDescTabPin:              "プレビュータブを固定タブにする",
+
+	KeyDescDialogConfirm:       "実行",
+	KeyDescDialogCancel:        "キャンセル",
+	KeyDescDialogSelectConfirm: "実行ボタンを選択",
+	KeyDescDialogSelectCancel:  "キャンセルボタンを選択",
+	KeyDescDialogToggleButton:  "ボタンを切替",
+	KeyDescDialogSubmit:        "選択中のボタンを決定",
+
+	KeyDescQuickOpenUp:    "上の候補へ移動",
+	KeyDescQuickOpenDown:  "下の候補へ移動",
+	KeyDescQuickOpenOpen:  "選択中のファイルを固定タブで開く",
+	KeyDescQuickOpenClose: "Quick Open を閉じる",
+
+	KeyQuickOpenTitle:       "Quick Open",
+	KeyQuickOpenPlaceholder: "ファイル名で検索...",
+	KeyQuickOpenLoading:     "ファイル一覧を取得中...",
+	KeyQuickOpenEmpty:       "一致するファイルがありません",
+	KeyQuickOpenTruncated:   "候補が多いため先頭 %d 件のみ表示しています",
+}
+
+var enCatalog = map[Key]string{
+	KeyExplorerTitle:      "EXPLORER",
+	KeyExplorerEmpty:      "Folder is empty",
+	KeyExplorerUnreadable: "Cannot read: %s",
+	KeyExplorerFilter:     "Filter...",
+
+	KeySCMTitle:         "SOURCE CONTROL",
+	KeySCMEmpty:         "No changes",
+	KeySCMMergeChanges:  "Merge Changes",
+	KeySCMStagedChanges: "Staged Changes",
+	KeySCMChanges:       "Changes",
+	KeySCMDisabledFlag:  "git integration is disabled (--no-git)",
+	KeySCMGitNotFound:   "git not found",
+	KeySCMNotARepo:      "Not a git repository",
+
+	KeyDiffBinary:              "Binary file changed",
+	KeyDiffRenameOnly:          "Renamed: %s → %s (no content changes)",
+	KeyDiffTruncated:           "Diff exceeds 20,000 lines; showing first 20,000 lines only",
+	KeyDiffNoChanges:           "No differences",
+	KeyDiffHunkOmitted:         "⋯ %d lines ⋯",
+	KeyDiffIgnoreWhitespaceTag: "[ignore-ws]",
+
+	KeyConfirmOK:                 "Confirm",
+	KeyConfirmCancel:             "Cancel",
+	KeyConfirmDiscardTitle:       "Discard changes?",
+	KeyConfirmDiscardAllTitle:    "Discard all %d changes?",
+	KeyConfirmDiscardMore:        "and %d more",
+	KeyConfirmDiscardWarning:     "This action cannot be undone",
+	KeyConfirmConflictStageTitle: "Stage conflicted file",
+	KeyConfirmConflictStageBody:  "Conflict markers remain. Stage as resolved anyway?",
+
+	KeyToastDiscardStagedHint:  "Staged changes cannot be discarded. Unstage them first",
+	KeyToastDiscardMergeHint:   "Merge changes cannot be discarded",
+	KeyToastBackupFailed:       "Aborted discard because backup failed: %s",
+	KeyToastDiscardBackupSaved: "Changes discarded (backup: %s)",
+	KeyToastDiscarded:          "Changes discarded",
+
+	KeyTabDeletedSuffix: "(deleted)",
+
+	KeyToastGitNotFound:       "git not found; git integration disabled",
+	KeyToastUntrackedCollapse: "Too many untracked files; showing untracked folders collapsed",
+
+	KeyStatusErrorTitle: "Recent Error",
+	KeyStatusErrorClose: "Esc / q to close  j/k to scroll",
+
+	KeyWindowTooSmall: "Window is too small (minimum 50×10)",
+
+	KeyViewerEmpty:          "Select a file to view",
+	KeyViewerBinary:         "Binary file cannot be displayed (%s)",
+	KeyViewerTruncated:      "Showing beginning of file only",
+	KeyViewerImage:          "Image file (%d×%d, %s)",
+	KeyViewerLoadError:      "Cannot read file: %s",
+	KeyViewerSearch:         "Search...",
+	KeyViewerLineJump:       "Go to line...",
+	KeyStatusLine:           "Ln %d/%d",
+	KeyStatusTab:            "Tab:%d",
+	KeyStatusHelpHint:       "?:help",
+	KeyToastDirLoadFailed:   "Failed to read directory: %s",
+	KeyToastFileLoadFailed:  "Failed to read file: %s",
+	KeyToastReloaded:        "Reloaded",
+	KeyToastSyntaxThemeWarn: "Syntax theme '%s' not found; using default",
+	KeyToastCodeNotFound:    "code command not found. Run \"Shell Command: Install 'code' command in PATH\" from VS Code Command Palette",
+	KeyToastCmdNotFound:     "Command not found: %s",
+	KeyToastOpenFailed:      "Failed to launch external editor: %s",
+	KeyToastCopied:          "Copied: %s",
+	KeyToastCopyFailed:      "Failed to copy to clipboard: %s",
+	KeyCLITTYRequired:       "codeview must be run in an interactive terminal",
+
+	KeyHelpTitle:         "Keyboard Shortcuts",
+	KeyHelpCloseHint:     "Esc / ? / q to close  j/k to scroll",
+	KeyHelpScopeGlobal:   "Global",
+	KeyHelpScopeSidebar:  "Sidebar",
+	KeyHelpScopeExplorer: "Explorer",
+	KeyHelpScopeSCM:      "Source Control",
+	KeyHelpScopeViewer:   "File Viewer",
+	KeyHelpScopeDiff:     "Diff Viewer",
+
+	KeyDescFocusExplorer:       "Focus Explorer",
+	KeyDescFocusSCM:            "Focus Source Control",
+	KeyDescSwitchFocus:         "Switch focus between Sidebar and Editor",
+	KeyDescToggleSidebar:       "Toggle Sidebar visibility",
+	KeyDescSidebarNarrower:     "Decrease Sidebar width",
+	KeyDescSidebarWider:        "Increase Sidebar width",
+	KeyDescQuickOpen:           "Open Quick Open",
+	KeyDescReload:              "Reload",
+	KeyDescHelp:                "Show help",
+	KeyDescQuit:                "Quit",
+	KeyDescForceQuit:           "Force quit",
+	KeyDescMoveDown:            "Move down",
+	KeyDescMoveUp:              "Move up",
+	KeyDescMoveTop:             "Move to top",
+	KeyDescMoveBottom:          "Move to bottom",
+	KeyDescHalfPageDown:        "Half page down",
+	KeyDescHalfPageUp:          "Half page up",
+	KeyDescPageDown:            "Page down",
+	KeyDescPageUp:              "Page up",
+	KeyDescScrollRight:         "Scroll right",
+	KeyDescScrollLeft:          "Scroll left",
+	KeyDescCopyRelPath:         "Copy relative path",
+	KeyDescCopyAbsPath:         "Copy absolute path",
+	KeyDescOpenDefault:         "Open in external editor",
+	KeyDescOpenAlternate:       "Open in alternate external editor",
+	KeyDescExplorerExpand:      "Expand folder / preview file",
+	KeyDescExplorerCollapse:    "Collapse folder / move to parent",
+	KeyDescExplorerOpen:        "Open in pinned tab / toggle folder",
+	KeyDescExplorerPreview:     "Preview file / toggle folder",
+	KeyDescExplorerFilter:      "Filter tree",
+	KeyDescExplorerHidden:      "Toggle hidden files",
+	KeyDescExplorerIgnored:     "Toggle gitignored files",
+	KeyDescExplorerCollapseAll: "Collapse all folders",
+	KeyDescSCMOpenDiff:          "Open diff in pinned tab",
+	KeyDescSCMPreviewDiff:       "Preview diff",
+	KeyDescSCMOpenFile:          "Open file",
+	KeyDescSCMToggleSection:     "Toggle section / folder",
+	KeyDescSCMExpand:            "Expand section / folder",
+	KeyDescSCMCollapse:          "Collapse section / folder",
+	KeyDescSCMStage:             "Stage",
+	KeyDescSCMUnstage:           "Unstage",
+	KeyDescSCMStageAll:          "Stage all changes",
+	KeyDescSCMUnstageAll:        "Unstage all changes",
+	KeyDescSCMDiscard:           "Discard changes",
+	KeyDescSCMDiscardAll:        "Discard all changes",
+	KeyDescSCMToggleView:        "Toggle list / tree view",
+	KeyDescDiffNextHunk:         "Next hunk",
+	KeyDescDiffPrevHunk:         "Previous hunk",
+	KeyDescDiffToggleLayout:     "Toggle unified / split layout",
+	KeyDescDiffToggleFullFile:   "Toggle hunk / full-file diff",
+	KeyDescDiffToggleWhitespace: "Toggle ignore whitespace",
+	KeyDescDiffStage:            "Stage this file",
+	KeyDescDiffUnstage:          "Unstage this file",
+	KeyDescViewerSearch:        "Find in file",
+	KeyDescViewerNextMatch:     "Next match",
+	KeyDescViewerPrevMatch:     "Previous match",
+	KeyDescViewerGotoLine:      "Go to line",
+	KeyDescViewerWrap:          "Toggle word wrap",
+	KeyDescTabNext:             "Next tab",
+	KeyDescTabPrev:             "Previous tab",
+	KeyDescTabClose:            "Close tab",
+	KeyDescTabPin:              "Pin preview tab",
+
+	KeyDescDialogConfirm:       "Confirm",
+	KeyDescDialogCancel:        "Cancel",
+	KeyDescDialogSelectConfirm: "Select Confirm button",
+	KeyDescDialogSelectCancel:  "Select Cancel button",
+	KeyDescDialogToggleButton:  "Toggle button selection",
+	KeyDescDialogSubmit:        "Activate selected button",
+
+	KeyDescQuickOpenUp:    "Move selection up",
+	KeyDescQuickOpenDown:  "Move selection down",
+	KeyDescQuickOpenOpen:  "Open selected file in pinned tab",
+	KeyDescQuickOpenClose: "Close Quick Open",
+
+	KeyQuickOpenTitle:       "Quick Open",
+	KeyQuickOpenPlaceholder: "Search files by name...",
+	KeyQuickOpenLoading:     "Loading files...",
+	KeyQuickOpenEmpty:       "No matching files",
+	KeyQuickOpenTruncated:   "Showing first %d files (limit reached)",
 }
 
 // Catalog provides localized string lookup for a selected language.
@@ -420,9 +639,14 @@ type Catalog struct {
 	msgs map[Key]string
 }
 
-// New returns a Catalog for the given language (defaults to Japanese).
+// New returns a Catalog for the given language ("en" or "ja"; defaults to "ja").
 func New(lang string) Catalog {
-	// English catalog is added in a subsequent change; M1/M2 provide Japanese.
+	if lang == "en" {
+		return Catalog{
+			lang: "en",
+			msgs: enCatalog,
+		}
+	}
 	return Catalog{
 		lang: "ja",
 		msgs: jaCatalog,

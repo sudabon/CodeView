@@ -55,6 +55,50 @@ func TestDarkPaletteAndPaintBackground(t *testing.T) {
 	}
 }
 
+func TestLightPaletteAndPaintBackground(t *testing.T) {
+	light := Light(true)
+	if !light.IsLight {
+		t.Errorf("Light(true).IsLight = false, want true")
+	}
+	checks := []struct {
+		name string
+		got  any
+		want string
+	}{
+		{"EditorBg", light.EditorBg, "#FFFFFF"},
+		{"SidebarBg", light.SidebarBg, "#F8F8F8"},
+		{"ActivityBarBg", light.ActivityBarBg, "#F8F8F8"},
+		{"StatusBarBg", light.StatusBarBg, "#F8F8F8"},
+		{"Fg", light.Fg, "#3B3B3B"},
+		{"LineNumberFg", light.LineNumberFg, "#6E7681"},
+		{"AccentFg", light.AccentFg, "#005FB8"},
+		{"GitModifiedFg", light.GitModifiedFg, "#895503"},
+		{"GitAddedFg", light.GitAddedFg, "#587C0C"},
+		{"GitUntrackedFg", light.GitUntrackedFg, "#007100"},
+		{"GitDeletedFg", light.GitDeletedFg, "#AD0707"},
+		{"GitConflictFg", light.GitConflictFg, "#AD0707"},
+		{"GitIgnoredFg", light.GitIgnoredFg, "#8E8E90"},
+		{"DiffAddBg", light.DiffAddBg, "#EBF1DD"},
+		{"DiffDeleteBg", light.DiffDeleteBg, "#FFCCCC"},
+	}
+	for _, c := range checks {
+		if c.got != lipgloss.Color(c.want) {
+			t.Errorf("Light(true).%s = %v, want %s", c.name, c.got, c.want)
+		}
+	}
+	if IsNoColor(light.MergeCurrentBg) || IsNoColor(light.MergeIncomingBg) || IsNoColor(light.MergeMarkerBg) {
+		t.Errorf("Light(true) must define merge conflict colors")
+	}
+
+	transparent := Light(false)
+	if !IsNoColor(transparent.EditorBg) || !IsNoColor(transparent.SidebarBg) || !IsNoColor(transparent.StatusBarBg) {
+		t.Errorf("Light(false) should clear background colors")
+	}
+	if IsNoColor(transparent.Fg) || IsNoColor(transparent.AccentFg) {
+		t.Errorf("Light(false) should preserve foreground colors")
+	}
+}
+
 func TestIcons(t *testing.T) {
 	t.Run("nerd icons match extensions and filenames", func(t *testing.T) {
 		ic := Icons("nerd")

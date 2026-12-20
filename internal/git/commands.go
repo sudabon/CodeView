@@ -77,6 +77,11 @@ func CheckIgnoreArgs() []string {
 	return []string{"check-ignore", "--stdin", "-z"}
 }
 
+// LsFilesArgs builds args for Quick Open candidate listing (SPEC §12.1).
+func LsFilesArgs() []string {
+	return []string{"ls-files", "-z", "--cached", "--others", "--exclude-standard"}
+}
+
 // DiffArgs builds args for unstaged, staged (--cached), staged rename, or untracked (--no-index) diffs.
 // File paths are always placed strictly after "--".
 func DiffArgs(spec DiffSpec) []string {

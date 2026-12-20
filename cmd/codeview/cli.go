@@ -35,14 +35,16 @@ var (
 
 // ParsedCLI holds the validated result of CLI parsing and path resolution.
 type ParsedCLI struct {
-	Config      config.Config
-	View        string
-	ConfigPath  string
-	RootDir     string
-	InitialFile string
-	ShowVersion bool
-	ShowHelp    bool
-	HelpText    string
+	Config             config.Config
+	ConfigWarnings     []config.Warning
+	View               string
+	ConfigPath         string
+	ConfigPathExplicit bool
+	RootDir            string
+	InitialFile        string
+	ShowVersion        bool
+	ShowHelp           bool
+	HelpText           string
 }
 
 // ParseCLI parses flags and positional arguments, applies overrides to baseCfg,
@@ -100,12 +102,13 @@ func ParseCLI(args []string, baseCfg config.Config) (ParsedCLI, error) {
 
 	if fs.Changed("config") {
 		res.ConfigPath = configPath
+		res.ConfigPathExplicit = true
 	}
-	if fs.Changed("no-git") && noGit {
-		res.Config.NoGit = true
+	if fs.Changed("no-git") {
+		res.Config.NoGit = noGit
 	}
-	if fs.Changed("no-mouse") && noMouse {
-		res.Config.UI.Mouse = false
+	if fs.Changed("no-mouse") {
+		res.Config.UI.Mouse = !noMouse
 	}
 	if fs.Changed("icons") {
 		if !slices.Contains(validIcons, iconsFlag) {
@@ -125,8 +128,8 @@ func ParseCLI(args []string, baseCfg config.Config) (ParsedCLI, error) {
 		}
 		res.Config.UI.Lang = langFlag
 	}
-	if fs.Changed("debug") && debugFlag {
-		res.Config.Debug = true
+	if fs.Changed("debug") {
+		res.Config.Debug = debugFlag
 	}
 
 	pos := fs.Args()
@@ -183,11 +186,13 @@ func FormatVersion() string {
 }
 
 type runDeps struct {
-	stdout     io.Writer
-	stderr     io.Writer
-	getwd      func() (string, error)
-	isTTY      func() bool
-	runProgram func(ParsedCLI) int
+	stdout      io.Writer
+	stderr      io.Writer
+	getwd       func() (string, error)
+	getenv      func(string) string
+	userHomeDir func() (string, error)
+	isTTY       func() bool
+	runProgram  func(ParsedCLI) int
 }
 
 func runCLI(args []string, deps runDeps) int {
@@ -206,6 +211,43 @@ func runCLI(args []string, deps runDeps) int {
 		fmt.Fprintln(deps.stdout, FormatVersion())
 		return exitOK
 	}
+
+	getenv := deps.getenv
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	userHomeDir := deps.userHomeDir
+	if userHomeDir == nil {
+		userHomeDir = os.UserHomeDir
+	}
+
+	cfgPath := parsed.ConfigPath
+	explicit := parsed.ConfigPathExplicit
+	if !explicit {
+		xdg := getenv("XDG_CONFIG_HOME")
+		home := ""
+		if xdg == "" {
+			home, _ = userHomeDir()
+		}
+		cfgPath, _ = config.ResolvePath("", xdg, home)
+	}
+
+	fileCfg, warnings, err := config.LoadFile(cfgPath, explicit)
+	if err != nil {
+		if errors.Is(err, config.ErrConfigNotFound) {
+			fmt.Fprintf(deps.stderr, "error: 設定ファイルが見つかりません: %s\n", cfgPath)
+		} else {
+			fmt.Fprintf(deps.stderr, "error: %v\n", err)
+		}
+		return exitUsage
+	}
+
+	parsed, err = ParseCLI(args, fileCfg)
+	if err != nil {
+		fmt.Fprintf(deps.stderr, "error: %v\n\n%s", err, parsed.HelpText)
+		return exitUsage
+	}
+	parsed.ConfigWarnings = warnings
 
 	if !deps.isTTY() {
 		fmt.Fprintln(deps.stderr, "codeview は対話端末で実行してください")

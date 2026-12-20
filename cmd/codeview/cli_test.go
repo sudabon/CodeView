@@ -318,13 +318,164 @@ func TestRunCLIExitCodes(t *testing.T) {
 	t.Run("non-existent path exits with code 2", func(t *testing.T) {
 		var out, errBuf bytes.Buffer
 		code := runCLI([]string{filepath.Join(tmp, "nope")}, runDeps{
-			stdout: &out,
-			stderr: &errBuf,
-			getwd:  func() (string, error) { return tmp, nil },
-			isTTY:  func() bool { return true },
+			stdout:      &out,
+			stderr:      &errBuf,
+			getwd:       func() (string, error) { return tmp, nil },
+			getenv:      func(string) string { return "" },
+			userHomeDir: func() (string, error) { return tmp, nil },
+			isTTY:       func() bool { return true },
 		})
 		if code != exitUsage {
 			t.Errorf("exit = %d, want %d", code, exitUsage)
+		}
+	})
+
+	t.Run("missing -c config file exits with code 2", func(t *testing.T) {
+		var out, errBuf bytes.Buffer
+		code := runCLI([]string{"-c", filepath.Join(tmp, "no-such.toml")}, runDeps{
+			stdout:      &out,
+			stderr:      &errBuf,
+			getwd:       func() (string, error) { return tmp, nil },
+			getenv:      func(string) string { return "" },
+			userHomeDir: func() (string, error) { return tmp, nil },
+			isTTY:       func() bool { return true },
+		})
+		if code != exitUsage {
+			t.Errorf("exit = %d, want %d", code, exitUsage)
+		}
+		if !strings.Contains(errBuf.String(), "設定ファイルが見つかりません") {
+			t.Errorf("stderr = %q, want missing config message", errBuf.String())
+		}
+	})
+}
+
+func TestRunCLIConfigResolutionAndPriority(t *testing.T) {
+	tmp := t.TempDir()
+
+	t.Run("loads from XDG_CONFIG_HOME", func(t *testing.T) {
+		xdg := filepath.Join(tmp, "xdg")
+		cfgPath := filepath.Join(xdg, "codeview", "config.toml")
+		if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(cfgPath, []byte("[editor]\ntab_size = 2\n[ui]\nicons = \"unicode\"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		var got ParsedCLI
+		var out, errBuf bytes.Buffer
+		code := runCLI(nil, runDeps{
+			stdout: &out,
+			stderr: &errBuf,
+			getwd:  func() (string, error) { return tmp, nil },
+			getenv: func(k string) string {
+				if k == "XDG_CONFIG_HOME" {
+					return xdg
+				}
+				return ""
+			},
+			userHomeDir: func() (string, error) { return filepath.Join(tmp, "home"), nil },
+			isTTY:       func() bool { return true },
+			runProgram: func(p ParsedCLI) int {
+				got = p
+				return exitOK
+			},
+		})
+		if code != exitOK {
+			t.Fatalf("exit = %d, stderr = %q", code, errBuf.String())
+		}
+		if got.Config.Editor.TabSize != 2 {
+			t.Errorf("TabSize = %d, want 2", got.Config.Editor.TabSize)
+		}
+		if got.Config.UI.Icons != "unicode" {
+			t.Errorf("Icons = %q, want unicode", got.Config.UI.Icons)
+		}
+	})
+
+	t.Run("loads from HOME/.config when XDG_CONFIG_HOME unset", func(t *testing.T) {
+		home := filepath.Join(tmp, "home2")
+		cfgPath := filepath.Join(home, ".config", "codeview", "config.toml")
+		if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(cfgPath, []byte("[ui]\nlang = \"en\"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		var got ParsedCLI
+		var out, errBuf bytes.Buffer
+		code := runCLI(nil, runDeps{
+			stdout:      &out,
+			stderr:      &errBuf,
+			getwd:       func() (string, error) { return tmp, nil },
+			getenv:      func(string) string { return "" },
+			userHomeDir: func() (string, error) { return home, nil },
+			isTTY:       func() bool { return true },
+			runProgram: func(p ParsedCLI) int {
+				got = p
+				return exitOK
+			},
+		})
+		if code != exitOK {
+			t.Fatalf("exit = %d, stderr = %q", code, errBuf.String())
+		}
+		if got.Config.UI.Lang != "en" {
+			t.Errorf("Lang = %q, want en", got.Config.UI.Lang)
+		}
+	})
+
+	t.Run("priority CLI flag > config file > default", func(t *testing.T) {
+		cfgPath := filepath.Join(tmp, "priority.toml")
+		tomlSrc := `
+[ui]
+icons = "nerd"
+theme = "light"
+lang = "en"
+mouse = true
+[editor]
+tab_size = 2
+`
+		if err := os.WriteFile(cfgPath, []byte(tomlSrc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		var got ParsedCLI
+		var out, errBuf bytes.Buffer
+		code := runCLI([]string{"-c", cfgPath, "--icons", "ascii", "--no-mouse"}, runDeps{
+			stdout:      &out,
+			stderr:      &errBuf,
+			getwd:       func() (string, error) { return tmp, nil },
+			getenv:      func(string) string { return "" },
+			userHomeDir: func() (string, error) { return tmp, nil },
+			isTTY:       func() bool { return true },
+			runProgram: func(p ParsedCLI) int {
+				got = p
+				return exitOK
+			},
+		})
+		if code != exitOK {
+			t.Fatalf("exit = %d, stderr = %q", code, errBuf.String())
+		}
+		// Flag overrides config file
+		if got.Config.UI.Icons != "ascii" {
+			t.Errorf("Icons = %q, want ascii (flag > file)", got.Config.UI.Icons)
+		}
+		if got.Config.UI.Mouse {
+			t.Errorf("Mouse = true, want false (flag > file)")
+		}
+		// Config file overrides default
+		if got.Config.UI.Theme != "light" {
+			t.Errorf("Theme = %q, want light (file > default)", got.Config.UI.Theme)
+		}
+		if got.Config.UI.Lang != "en" {
+			t.Errorf("Lang = %q, want en (file > default)", got.Config.UI.Lang)
+		}
+		if got.Config.Editor.TabSize != 2 {
+			t.Errorf("TabSize = %d, want 2 (file > default)", got.Config.Editor.TabSize)
+		}
+		// Unspecified stays default
+		if got.Config.Editor.MaxTabs != 12 {
+			t.Errorf("MaxTabs = %d, want 12 (default)", got.Config.Editor.MaxTabs)
 		}
 	})
 }

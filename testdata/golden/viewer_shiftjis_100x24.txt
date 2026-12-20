@@ -1,0 +1,24 @@
+|E  エクスプローラー    - R | memo.txt ×                                                            
+    v ENCPROJ               | memo.txt                                                              
+ G    .editorconfig         | 1  こんにちは世界                                                     
+      latin.txt             | 2  ここは日本語の行です                                               
+      memo.txt              | 3  最終行                                                             
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                                             1/1  Ln 2/3  Tab:4  Shift JIS  LF  plaintext  ?:ヘルプ 

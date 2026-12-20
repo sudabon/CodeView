@@ -49,7 +49,8 @@ type FileLoadedMsg struct {
 	Kind        FileKind
 	Lines       []string
 	LineEnding  string // "LF" or "CRLF"
-	Encoding    string // "UTF-8"
+	Encoding    string // "UTF-8", "UTF-8 with BOM", "UTF-16 LE", "UTF-16 BE", "Shift JIS", "EUC-JP", "Latin-1 ?"
+	TabSize     int    // resolved effective tab width (0 = keep current)
 	Size        int64
 	ModTime     time.Time
 	Truncated   bool
@@ -60,8 +61,20 @@ type FileLoadedMsg struct {
 
 // LoadFileCmd asynchronously reads and classifies absPath.
 func LoadFileCmd(absPath, relPath string, maxFileSizeMB int, gen uint64) tea.Cmd {
+	return LoadFileWithTabSizeCmd(absPath, relPath, maxFileSizeMB, gen, nil)
+}
+
+// LoadFileWithTabSizeCmd asynchronously reads, decodes, and resolves optional
+// per-file tab width (e.g. from .editorconfig) for absPath.
+func LoadFileWithTabSizeCmd(absPath, relPath string, maxFileSizeMB int, gen uint64, resolveTabSize func(string) int) tea.Cmd {
 	return func() tea.Msg {
-		return LoadFile(absPath, relPath, maxFileSizeMB, gen)
+		msg := LoadFile(absPath, relPath, maxFileSizeMB, gen)
+		if resolveTabSize != nil && msg.Kind == KindText {
+			if ts := resolveTabSize(absPath); ts > 0 {
+				msg.TabSize = ts
+			}
+		}
+		return msg
 	}
 }
 
@@ -127,19 +140,21 @@ func LoadFile(absPath, relPath string, maxFileSizeMB int, gen uint64) FileLoaded
 	}
 
 	probeLen := min(len(data), binaryProbeBytes)
-	if bytes.IndexByte(data[:probeLen], 0) >= 0 {
+	if !textenc.HasUTF16BOM(data) && bytes.IndexByte(data[:probeLen], 0) >= 0 {
 		msg.Kind = KindBinary
 		return msg
 	}
 
+	decoded, encName := textenc.Decode(data, msg.Truncated)
 	msg.Kind = KindText
-	if bytes.Contains(data, []byte("\r\n")) {
+	msg.Encoding = encName
+	if strings.Contains(decoded, "\r\n") {
 		msg.LineEnding = "CRLF"
 	} else {
 		msg.LineEnding = "LF"
 	}
 
-	msg.Lines = splitLines(string(data))
+	msg.Lines = splitLines(decoded)
 	return msg
 }
 
@@ -263,6 +278,9 @@ func (m Model) ApplyLoaded(msg FileLoadedMsg) (Model, bool) {
 	m.Lines = msg.Lines
 	m.LineEnding = msg.LineEnding
 	m.Encoding = msg.Encoding
+	if msg.TabSize > 0 {
+		m.TabSize = msg.TabSize
+	}
 	m.Size = msg.Size
 	m.ModTime = msg.ModTime
 	m.Truncated = msg.Truncated
