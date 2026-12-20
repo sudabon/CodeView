@@ -20,11 +20,27 @@ const (
 	KeySCMGitNotFound   Key = "scm.disabled.not_found"
 	KeySCMNotARepo      Key = "scm.disabled.not_repo"
 
-	KeyDiffBinary      Key = "diff.binary"
-	KeyDiffRenameOnly  Key = "diff.rename_only"
-	KeyDiffTruncated   Key = "diff.truncated"
-	KeyDiffNoChanges   Key = "diff.no_changes"
-	KeyDiffHunkOmitted Key = "diff.hunk_omitted"
+	KeyDiffBinary              Key = "diff.binary"
+	KeyDiffRenameOnly          Key = "diff.rename_only"
+	KeyDiffTruncated           Key = "diff.truncated"
+	KeyDiffNoChanges           Key = "diff.no_changes"
+	KeyDiffHunkOmitted         Key = "diff.hunk_omitted"
+	KeyDiffIgnoreWhitespaceTag Key = "diff.ignore_whitespace_tag"
+
+	KeyConfirmOK                 Key = "confirm.ok"
+	KeyConfirmCancel             Key = "confirm.cancel"
+	KeyConfirmDiscardTitle       Key = "confirm.discard.title"
+	KeyConfirmDiscardAllTitle    Key = "confirm.discard.all_title"
+	KeyConfirmDiscardMore        Key = "confirm.discard.more"
+	KeyConfirmDiscardWarning     Key = "confirm.discard.warning"
+	KeyConfirmConflictStageTitle Key = "confirm.conflict_stage.title"
+	KeyConfirmConflictStageBody  Key = "confirm.conflict_stage.body"
+
+	KeyToastDiscardStagedHint  Key = "toast.discard_staged_hint"
+	KeyToastDiscardMergeHint   Key = "toast.discard_merge_hint"
+	KeyToastBackupFailed       Key = "toast.backup_failed"
+	KeyToastDiscardBackupSaved Key = "toast.discard_backup_saved"
+	KeyToastDiscarded          Key = "toast.discarded"
 
 	KeyTabDeletedSuffix Key = "tab.deleted_suffix"
 
@@ -106,6 +122,21 @@ const (
 	KeyDescSCMPreviewDiff   Key = "key.scm.preview_diff"
 	KeyDescSCMOpenFile      Key = "key.scm.open_file"
 	KeyDescSCMToggleSection Key = "key.scm.toggle_section"
+	KeyDescSCMStage         Key = "key.scm.stage"
+	KeyDescSCMUnstage       Key = "key.scm.unstage"
+	KeyDescSCMStageAll      Key = "key.scm.stage_all"
+	KeyDescSCMUnstageAll    Key = "key.scm.unstage_all"
+	KeyDescSCMDiscard       Key = "key.scm.discard"
+	KeyDescSCMDiscardAll    Key = "key.scm.discard_all"
+	KeyDescSCMToggleView    Key = "key.scm.toggle_view"
+
+	KeyDescDiffNextHunk         Key = "key.diff.next_hunk"
+	KeyDescDiffPrevHunk         Key = "key.diff.prev_hunk"
+	KeyDescDiffToggleLayout     Key = "key.diff.toggle_layout"
+	KeyDescDiffToggleFullFile   Key = "key.diff.toggle_full_file"
+	KeyDescDiffToggleWhitespace Key = "key.diff.toggle_whitespace"
+	KeyDescDiffStage            Key = "key.diff.stage"
+	KeyDescDiffUnstage          Key = "key.diff.unstage"
 
 	KeyDescViewerSearch     Key = "key.viewer.search"
 	KeyDescViewerNextMatch  Key = "key.viewer.next_match"
@@ -136,6 +167,20 @@ var allKeys = []Key{
 	KeyDiffTruncated,
 	KeyDiffNoChanges,
 	KeyDiffHunkOmitted,
+	KeyDiffIgnoreWhitespaceTag,
+	KeyConfirmOK,
+	KeyConfirmCancel,
+	KeyConfirmDiscardTitle,
+	KeyConfirmDiscardAllTitle,
+	KeyConfirmDiscardMore,
+	KeyConfirmDiscardWarning,
+	KeyConfirmConflictStageTitle,
+	KeyConfirmConflictStageBody,
+	KeyToastDiscardStagedHint,
+	KeyToastDiscardMergeHint,
+	KeyToastBackupFailed,
+	KeyToastDiscardBackupSaved,
+	KeyToastDiscarded,
 	KeyTabDeletedSuffix,
 	KeyToastGitNotFound,
 	KeyToastUntrackedCollapse,
@@ -206,6 +251,20 @@ var allKeys = []Key{
 	KeyDescSCMPreviewDiff,
 	KeyDescSCMOpenFile,
 	KeyDescSCMToggleSection,
+	KeyDescSCMStage,
+	KeyDescSCMUnstage,
+	KeyDescSCMStageAll,
+	KeyDescSCMUnstageAll,
+	KeyDescSCMDiscard,
+	KeyDescSCMDiscardAll,
+	KeyDescSCMToggleView,
+	KeyDescDiffNextHunk,
+	KeyDescDiffPrevHunk,
+	KeyDescDiffToggleLayout,
+	KeyDescDiffToggleFullFile,
+	KeyDescDiffToggleWhitespace,
+	KeyDescDiffStage,
+	KeyDescDiffUnstage,
 	KeyDescViewerSearch,
 	KeyDescViewerNextMatch,
 	KeyDescViewerPrevMatch,
@@ -232,11 +291,27 @@ var jaCatalog = map[Key]string{
 	KeySCMGitNotFound:   "git が見つかりません",
 	KeySCMNotARepo:      "git リポジトリではありません",
 
-	KeyDiffBinary:      "バイナリファイルが変更されました",
-	KeyDiffRenameOnly:  "名前変更:%s → %s(内容の変更なし)",
-	KeyDiffTruncated:   "差分が 20,000 行を超えたため、先頭 20,000 行のみ表示しています",
-	KeyDiffNoChanges:   "差分はありません",
-	KeyDiffHunkOmitted: "⋯ %d 行 ⋯",
+	KeyDiffBinary:              "バイナリファイルが変更されました",
+	KeyDiffRenameOnly:          "名前変更:%s → %s(内容の変更なし)",
+	KeyDiffTruncated:           "差分が 20,000 行を超えたため、先頭 20,000 行のみ表示しています",
+	KeyDiffNoChanges:           "差分はありません",
+	KeyDiffHunkOmitted:         "⋯ %d 行 ⋯",
+	KeyDiffIgnoreWhitespaceTag: "[空白無視]",
+
+	KeyConfirmOK:                 "実行",
+	KeyConfirmCancel:             "キャンセル",
+	KeyConfirmDiscardTitle:       "変更を破棄しますか?",
+	KeyConfirmDiscardAllTitle:    "%d 件の変更をすべて破棄しますか?",
+	KeyConfirmDiscardMore:        "ほか %d 件",
+	KeyConfirmDiscardWarning:     "この操作は元に戻せません",
+	KeyConfirmConflictStageTitle: "競合ファイルのステージ",
+	KeyConfirmConflictStageBody:  "競合マーカーが残っています。解決済みとしてステージしますか?",
+
+	KeyToastDiscardStagedHint:  "ステージされている変更は破棄できません。先にアンステージしてください",
+	KeyToastDiscardMergeHint:   "マージの変更は破棄できません",
+	KeyToastBackupFailed:       "破棄前のバックアップに失敗したため中止しました: %s",
+	KeyToastDiscardBackupSaved: "変更を破棄しました (バックアップ: %s)",
+	KeyToastDiscarded:          "変更を破棄しました",
 
 	KeyTabDeletedSuffix: "(削除済み)",
 
@@ -310,10 +385,24 @@ var jaCatalog = map[Key]string{
 	KeyDescExplorerHidden:      "隠しファイルの表示切替",
 	KeyDescExplorerIgnored:     "gitignore 対象の表示切替",
 	KeyDescExplorerCollapseAll: "すべて折りたたむ",
-	KeyDescSCMOpenDiff:         "差分を固定タブで開く",
-	KeyDescSCMPreviewDiff:      "差分をプレビュー",
-	KeyDescSCMOpenFile:         "ファイル本体を開く",
-	KeyDescSCMToggleSection:    "セクションの開閉",
+	KeyDescSCMOpenDiff:          "差分を固定タブで開く",
+	KeyDescSCMPreviewDiff:       "差分をプレビュー",
+	KeyDescSCMOpenFile:          "ファイル本体を開く",
+	KeyDescSCMToggleSection:     "セクション / フォルダの開閉",
+	KeyDescSCMStage:             "ステージ",
+	KeyDescSCMUnstage:           "アンステージ",
+	KeyDescSCMStageAll:          "変更をすべてステージ",
+	KeyDescSCMUnstageAll:        "ステージ済みをすべてアンステージ",
+	KeyDescSCMDiscard:           "変更を破棄",
+	KeyDescSCMDiscardAll:        "変更をすべて破棄",
+	KeyDescSCMToggleView:        "リスト / ツリー表示切替",
+	KeyDescDiffNextHunk:         "次のハンクへ移動",
+	KeyDescDiffPrevHunk:         "前のハンクへ移動",
+	KeyDescDiffToggleLayout:     "unified / split 切替",
+	KeyDescDiffToggleFullFile:   "ハンク / ファイル全体表示切替",
+	KeyDescDiffToggleWhitespace: "空白無視の切替",
+	KeyDescDiffStage:            "このファイルをステージ",
+	KeyDescDiffUnstage:          "このファイルをアンステージ",
 	KeyDescViewerSearch:        "ファイル内検索",
 	KeyDescViewerNextMatch:     "次の一致へ移動",
 	KeyDescViewerPrevMatch:     "前の一致へ移動",

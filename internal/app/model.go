@@ -29,6 +29,7 @@ import (
 	"github.com/sudabon/codeview/internal/termcap"
 	"github.com/sudabon/codeview/internal/textenc"
 	"github.com/sudabon/codeview/internal/theme"
+	"github.com/sudabon/codeview/internal/trash"
 	"github.com/sudabon/codeview/internal/watch"
 )
 
@@ -84,6 +85,8 @@ type Options struct {
 	ClipboardDeps opener.ClipboardDeps
 	ExecProcess   func(*exec.Cmd, tea.ExecCallback) tea.Cmd
 	GitRunner     *git.Runner
+	Trasher       trash.Trasher
+	StateHome     string
 	WatchFactory  func(watch.Options) (watch.Watcher, error)
 }
 
@@ -118,10 +121,15 @@ type Model struct {
 	EditorInputMod EditorInputMode
 	Help           overlay.HelpModal
 	ErrorModal     overlay.ErrorModal
+	Confirm        overlay.Confirm
 	HighlightCache *highlight.Cache
 
-	// Git integration and file watching state (M3)
+	// Git integration and file watching state (M3/M4)
 	GitRunner        *git.Runner
+	WriteQueue       *git.WriteQueue
+	Trasher          trash.Trasher
+	StateHome        string
+	Now              func() time.Time
 	Repo             git.DetectResult
 	RootPrefixInRepo string
 	StatusSched      *git.StatusScheduler
@@ -131,6 +139,9 @@ type Model struct {
 	Watcher          watch.Watcher
 	WatchFactory     func(watch.Options) (watch.Watcher, error)
 	watchCh          <-chan watch.Batch
+	pendingConfirm   *pendingConfirmAction
+	confirmSeq       uint64
+	forceDiffRefresh bool
 
 	ErrorCount                 int
 	LastErrorDetail            string
@@ -184,6 +195,7 @@ func New(opts Options) Model {
 
 	scmModel := scm.New(cat)
 	scmModel.AutoPreview = cfg.SCM.AutoPreview
+	scmModel.SetViewMode(cfg.SCM.ViewMode, 20)
 	if opts.Now != nil {
 		scmModel.Now = opts.Now
 	}
@@ -195,6 +207,11 @@ func New(opts Options) Model {
 			logFn = opts.Logger.Logf
 		}
 		gitRunner = git.NewRunner(logFn)
+	}
+	writeQueue := git.NewWriteQueue(gitRunner, nil)
+	trasher := opts.Trasher
+	if trasher == nil {
+		trasher = trash.Default()
 	}
 
 	tabStrip := tabs.New(cfg.Editor.MaxTabs)
@@ -245,9 +262,14 @@ func New(opts Options) Model {
 		EditorInput:    overlay.NewInputBar(),
 		Help:           overlay.NewHelpModal(),
 		ErrorModal:     overlay.NewErrorModal(),
+		Confirm:        overlay.NewConfirm(),
 		HighlightCache: highlight.NewCache(highlight.DefaultCacheCapacity),
 
 		GitRunner:    gitRunner,
+		WriteQueue:   writeQueue,
+		Trasher:      trasher,
+		StateHome:    opts.StateHome,
+		Now:          opts.Now,
 		StatusSched:  git.NewStatusScheduler(),
 		WatchFactory: opts.WatchFactory,
 
@@ -429,6 +451,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case git.DiffMsg:
 		return m.handleGitDiff(msg)
 
+	case git.OpDoneMsg:
+		return m.handleGitOpDone(msg)
+
+	case overlay.ConfirmResultMsg:
+		return m.handleConfirmResult(msg)
+
 	case watchBatchMsg:
 		return m.handleWatchBatch(msg)
 
@@ -467,6 +495,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		tabIdx, applied := m.Tabs.ApplyFileLoaded(msg)
 		if !applied {
 			return m, nil
+		}
+		if tabIdx >= 0 && tabIdx < len(m.Tabs.Tabs) {
+			t := &m.Tabs.Tabs[tabIdx]
+			t.Viewer.SetConflict(t.GitStatus == git.StatusConflict)
 		}
 		if msg.Kind == viewer.KindError && msg.Err != nil {
 			if m.Logger != nil {
@@ -592,6 +624,15 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	// 1. Overlay / modal / input bar takes priority over global and component keys.
 	if m.Focus == FocusOverlay {
+		if m.Confirm.Active() {
+			var res *overlay.ConfirmResultMsg
+			m.Confirm, res = m.Confirm.HandleKey(msg)
+			if res != nil {
+				m.Focus = m.prevFocus
+				return m.handleConfirmResult(*res)
+			}
+			return m, nil
+		}
 		if m.ErrorModal.Active() {
 			var closed bool
 			m.ErrorModal, closed = m.ErrorModal.HandleKey(msg, m.Height)
@@ -636,6 +677,10 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case key.Matches(msg, m.Keys.Global.Help):
 		m.prevFocus = m.Focus
 		sections := m.Keys.HelpSections(m.Focus, m.ActivityBar.Active, m.Cat)
+		if m.Focus == FocusEditor && m.ActiveDiff() != nil {
+			diffSec := overlay.HelpSection{Title: m.Cat.T(i18n.KeyHelpScopeDiff), Bindings: m.Keys.Diff.All()}
+			sections = append([]overlay.HelpSection{diffSec}, sections...)
+		}
 		m.Help = m.Help.Open(m.Cat.T(i18n.KeyHelpTitle), m.Cat.T(i18n.KeyHelpCloseHint), sections)
 		m.Focus = FocusOverlay
 		return m, nil
@@ -898,9 +943,37 @@ func (m Model) handleEditorKey(msg tea.KeyPressMsg, r layout.Rects) (tea.Model, 
 	}
 
 	if av := m.ActiveViewer(); av != nil {
+		if av.IsConflict && msg.String() == "s" {
+			return m, m.requestStageConflictFile(av.Path)
+		}
 		*av = av.HandleKeyWithWidth(msg.String(), r.Content.W, contentH)
 	} else if ad := m.ActiveDiff(); ad != nil {
-		*ad = ad.HandleKey(msg.String(), contentH)
+		switch {
+		case key.Matches(msg, m.Keys.Diff.ToggleLayout):
+			*ad = ad.ToggleLayout(r.Content.W, contentH)
+			return m, nil
+		case key.Matches(msg, m.Keys.Diff.ToggleFullFile):
+			*ad = ad.ToggleFullFile()
+			gen := m.Tabs.NextGen()
+			ad.Gen = gen
+			ad.StatusSeq = m.StatusSeq
+			return m, m.fetchDiffCmd(ad.Spec, gen, m.StatusSeq)
+		case key.Matches(msg, m.Keys.Diff.ToggleWhitespace):
+			*ad = ad.ToggleIgnoreWhitespace()
+			gen := m.Tabs.NextGen()
+			ad.Gen = gen
+			ad.StatusSeq = m.StatusSeq
+			return m, m.fetchDiffCmd(ad.Spec, gen, m.StatusSeq)
+		case key.Matches(msg, m.Keys.Diff.Stage):
+			return m, m.enqueueStagePaths([]string{ad.Spec.Path})
+		case key.Matches(msg, m.Keys.Diff.Unstage):
+			paths := []string{ad.Spec.Path}
+			if ad.Spec.OldPath != "" && ad.Spec.OldPath != ad.Spec.Path {
+				paths = append(paths, ad.Spec.OldPath)
+			}
+			return m, m.enqueueUnstagePaths(paths)
+		}
+		*ad = ad.HandleKeyWithWidth(msg.String(), r.Content.W, contentH)
 	}
 	return m, nil
 }
@@ -932,6 +1005,7 @@ func (m *Model) openPreviewFile(absPath string) tea.Cmd {
 	m.Tabs.EnsureActiveVisible(r.TabBar.W)
 	if idx >= 0 && idx < len(m.Tabs.Tabs) {
 		m.Tabs.Tabs[idx].GitStatus = m.lookupTabGitStatus(absPath)
+		m.Tabs.Tabs[idx].Viewer.SetConflict(m.Tabs.Tabs[idx].GitStatus == git.StatusConflict)
 	}
 	if !needLoad {
 		return nil
@@ -948,6 +1022,7 @@ func (m *Model) openPinnedFile(absPath string) tea.Cmd {
 	m.Tabs.EnsureActiveVisible(r.TabBar.W)
 	if idx >= 0 && idx < len(m.Tabs.Tabs) {
 		m.Tabs.Tabs[idx].GitStatus = m.lookupTabGitStatus(absPath)
+		m.Tabs.Tabs[idx].Viewer.SetConflict(m.Tabs.Tabs[idx].GitStatus == git.StatusConflict)
 	}
 	if !needLoad {
 		return nil
@@ -1149,6 +1224,17 @@ func (m Model) loadFileCmdWithGen(absPath string, gen uint64) tea.Cmd {
 }
 
 func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
+	if m.Focus == FocusOverlay && m.Confirm.Active() {
+		if msg.Button == tea.MouseLeft {
+			var res *overlay.ConfirmResultMsg
+			m.Confirm, res = m.Confirm.HandleClick(msg.X, msg.Y, m.Width, m.Height)
+			if res != nil {
+				m.Focus = m.prevFocus
+				return m.handleConfirmResult(*res)
+			}
+		}
+		return m, nil
+	}
 	// Ignore clicks behind modal overlays.
 	if m.Focus == FocusOverlay && (m.Help.Active() || m.ErrorModal.Active()) {
 		return m, nil
@@ -1261,7 +1347,7 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		if av := m.ActiveViewer(); av != nil {
 			*av = av.ClickRowWithWidth(relY, r.Content.W, m.editorContentHeight(r))
 		} else if ad := m.ActiveDiff(); ad != nil {
-			*ad = ad.ClickRow(relY, m.editorContentHeight(r))
+			*ad = ad.ClickRowWithWidth(relY, r.Content.W, m.editorContentHeight(r))
 		}
 		return m, nil
 
@@ -1521,6 +1607,9 @@ func (m Model) RenderString() string {
 	}
 	if m.ErrorModal.Active() {
 		frame = m.ErrorModal.Overlay(frame, m.Width, m.Height, m.Theme)
+	}
+	if m.Confirm.Active() {
+		frame = m.Confirm.Overlay(frame, m.Width, m.Height, m.Theme)
 	}
 	return frame
 }

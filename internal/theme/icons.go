@@ -26,6 +26,8 @@ type IconSet struct {
 	Dot         string
 	Ahead       string
 	Behind      string
+	ViewList    string
+	ViewTree    string
 
 	fileByName map[string]string
 	fileByExt  map[string]string
@@ -80,6 +82,8 @@ func asciiIcons() IconSet {
 		Dot:         "*",
 		Ahead:       "+",
 		Behind:      "-",
+		ViewList:    "L",
+		ViewTree:    "T",
 	}
 }
 
@@ -103,6 +107,8 @@ func unicodeIcons() IconSet {
 		Dot:         "●",
 		Ahead:       "↑",
 		Behind:      "↓",
+		ViewList:    "≡",
+		ViewTree:    "⊞",
 	}
 }
 
@@ -126,6 +132,8 @@ func nerdIcons() IconSet {
 		Dot:         "●",
 		Ahead:       "↑",
 		Behind:      "↓",
+		ViewList:    "\ueb83", // nf-cod-list_flat
+		ViewTree:    "\ueb84", // nf-cod-list_tree
 		fileByName: map[string]string{
 			"dockerfile":      "\uf308", // Docker
 			"makefile":        "\ue673", // Make

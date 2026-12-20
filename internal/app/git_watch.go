@@ -51,12 +51,16 @@ type watchBatchMsg struct {
 	Batch watch.Batch
 }
 
-// Close releases background resources (filesystem watcher) when the app exits.
+// Close releases background resources (filesystem watcher, git write queue) when the app exits.
 func (m *Model) Close() {
 	if m.Watcher != nil {
 		_ = m.Watcher.Close()
 		m.Watcher = nil
 		m.watchCh = nil
+	}
+	if m.WriteQueue != nil {
+		m.WriteQueue.Close()
+		m.WriteQueue = nil
 	}
 }
 
@@ -206,6 +210,12 @@ func (m Model) handleGitStatus(msg git.StatusMsg) (Model, tea.Cmd) {
 	m.SCM.SetStatus(msg.Derived, scm.ViewportHeight(r.Sidebar.H))
 	m.ActivityBar.BadgeCount = msg.Derived.TotalChangeCount()
 	m.Tabs.UpdateGitStatuses(m.lookupTabGitStatus)
+	for i := range m.Tabs.Tabs {
+		t := &m.Tabs.Tabs[i]
+		if t.Kind == tabs.TabFile {
+			t.Viewer.SetConflict(t.GitStatus == git.StatusConflict)
+		}
+	}
 
 	if msg.UntrackedCollapsed && !m.untrackedCollapsedNotified {
 		m.untrackedCollapsedNotified = true
@@ -214,7 +224,10 @@ func (m Model) handleGitStatus(msg git.StatusMsg) (Model, tea.Cmd) {
 		cmds = append(cmds, toastCmd)
 	}
 
-	// Auto-reload open diff tabs whose XY / hH / hI changed in the new status (Task 5.6, Design D6).
+	// Auto-reload open diff tabs whose XY / hH / hI changed in the new status,
+	// or unconditionally after a git write operation (Task 3.6, Design D6).
+	forceRefresh := m.forceDiffRefresh
+	m.forceDiffRefresh = false
 	for i := range m.Tabs.Tabs {
 		t := &m.Tabs.Tabs[i]
 		if t.Kind != tabs.TabDiff {
@@ -228,7 +241,7 @@ func (m Model) handleGitStatus(msg git.StatusMsg) (Model, tea.Cmd) {
 			newHH = entry.HeadHash
 			newHI = entry.IndexHash
 		}
-		if newXY != t.Diff.LastXY || newHH != t.Diff.LastHeadHash || newHI != t.Diff.LastIndexHash {
+		if forceRefresh || newXY != t.Diff.LastXY || newHH != t.Diff.LastHeadHash || newHI != t.Diff.LastIndexHash {
 			t.Diff.LastXY = newXY
 			t.Diff.LastHeadHash = newHH
 			t.Diff.LastIndexHash = newHI
@@ -379,6 +392,8 @@ func (m *Model) openDiffForSCMItem(item git.SCMItem, pinned bool) tea.Cmd {
 	r := m.CurrentRects()
 	factory := func() diffview.Model {
 		dv := diffview.New(spec, absPath, rel, m.Cfg.Editor.TabSize, m.Cfg.Editor.Wrap, m.Cat)
+		dv.LayoutMode = m.Cfg.Diff.Layout
+		dv.SplitMinWidth = m.Cfg.Diff.SplitMinWidth
 		dv.LastXY = item.XY
 		dv.LastHeadHash = item.HeadHash
 		dv.LastIndexHash = item.IndexHash
@@ -437,6 +452,38 @@ func (m *Model) applySCMAction(act scm.Action, r layout.Rects) tea.Cmd {
 
 	case scm.ActionReload:
 		return m.reloadAll()
+
+	case scm.ActionStage:
+		return m.requestStageItems(act.Items, act.Section)
+
+	case scm.ActionUnstage:
+		paths := make([]string, 0, len(act.Items))
+		seen := make(map[string]bool, len(act.Items))
+		for _, it := range act.Items {
+			if it.Path != "" && !seen[it.Path] {
+				seen[it.Path] = true
+				paths = append(paths, it.Path)
+			}
+			if it.OldPath != "" && !seen[it.OldPath] {
+				seen[it.OldPath] = true
+				paths = append(paths, it.OldPath)
+			}
+		}
+		return m.enqueueUnstagePaths(paths)
+
+	case scm.ActionDiscard:
+		return m.requestDiscard(act.Items, act.All)
+
+	case scm.ActionDiscardBlocked:
+		var msg string
+		if act.Section == git.SectionStaged {
+			msg = m.Cat.T(i18n.KeyToastDiscardStagedHint)
+		} else {
+			msg = m.Cat.T(i18n.KeyToastDiscardMergeHint)
+		}
+		var toastCmd tea.Cmd
+		m.Toast, toastCmd = m.Toast.Show(msg, overlay.ToastWarning)
+		return toastCmd
 	}
 	return nil
 }
@@ -681,6 +728,9 @@ func (m *Model) recordError(err error) tea.Cmd {
 
 func (m Model) isGitBusy() bool {
 	if m.GitRunner != nil && m.GitRunner.InFlight() > 0 {
+		return true
+	}
+	if m.WriteQueue != nil && m.WriteQueue.InFlight() > 0 {
 		return true
 	}
 	if m.StatusSched != nil && m.StatusSched.Running() {

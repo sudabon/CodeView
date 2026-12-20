@@ -1,8 +1,8 @@
- E  ソース管理            R |                                                                       
+ E  ソース管理          T R |                                                                       
     * main                  |                                                                       
-|G  v ステージされている  1 | ファイルを選択してください                                            
+|G  v ステージされて  1 (-) | ファイルを選択してください                                            
  3     new.go ← old.go  i R |                                                                       
-    v 変更                2 |                                                                       
+    v 変更  2 (+) (discard) |                                                                       
        model.go  internal M |                                                                       
        notes.md           U |                                                                       
                             |                                                                       

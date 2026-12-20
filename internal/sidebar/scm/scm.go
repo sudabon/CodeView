@@ -25,41 +25,57 @@ const (
 	ActionOpenPinned      // open Item (diff or conflict file) as pinned tab and focus editor
 	ActionOpenFile        // open worktree file body ('o')
 	ActionReload          // trigger reload
+	ActionStage           // stage Items (section is SectionChanges or SectionMerge)
+	ActionUnstage         // unstage Items (section is SectionStaged)
+	ActionDiscard         // discard Items (from SectionChanges, All=true when discarding entire section)
+	ActionDiscardBlocked  // user pressed 'd' on SectionStaged or SectionMerge
 )
 
 // Action communicates a requested workbench action from the SCM view.
 type Action struct {
-	Kind ActionKind
-	Item git.SCMItem
+	Kind    ActionKind
+	Item    git.SCMItem
+	Items   []git.SCMItem
+	Section git.SCMSection
+	All     bool
 }
 
-// RowKind distinguishes section headers from file change entries.
+// RowKind distinguishes section headers, tree folders, and file change entries.
 type RowKind int
 
 const (
 	RowSectionHeader RowKind = iota
+	RowFolder
 	RowItem
 )
 
-// Row is a single flattened row in the Source Control list (Design D12).
+// Row is a single flattened row in the Source Control list or tree (Design D11/D12).
 type Row struct {
-	Kind    RowKind
-	Section git.SCMSection
-	Title   string
-	Count   int
-	Item    git.SCMItem
+	Kind        RowKind
+	Section     git.SCMSection
+	Title       string
+	Count       int
+	Depth       int
+	FolderPath  string
+	FolderLabel string
+	Items       []git.SCMItem // descendant items for RowFolder
+	Item        git.SCMItem
 }
 
 // CursorKey returns a stable identity key for cursor restoration across status refreshes.
 func (r Row) CursorKey() string {
-	if r.Kind == RowSectionHeader {
+	switch r.Kind {
+	case RowSectionHeader:
 		return fmt.Sprintf("hdr:%d", r.Section)
+	case RowFolder:
+		return fmt.Sprintf("dir:%d\x00%s", r.Section, r.FolderPath)
+	default:
+		return r.Item.CursorKey()
 	}
-	return r.Item.CursorKey()
 }
 
 // RowBuilder generates the flattened row slice from DerivedStatus and collapse states.
-// Pluggable so M4 can swap in tree mode without changing navigation or rendering (Design D12).
+// Pluggable so list/tree modes share navigation and rendering (Design D11/D12).
 type RowBuilder func(status git.DerivedStatus, collapsed map[git.SCMSection]bool, cat i18n.Catalog) []Row
 
 // BuildListRows builds the flat list-mode rows: Merge Changes, Staged Changes, Changes.
@@ -95,17 +111,19 @@ func BuildListRows(status git.DerivedStatus, collapsed map[git.SCMSection]bool, 
 
 // Model holds UI state for the Source Control sidebar view.
 type Model struct {
-	RepoState   git.RepoState
-	Status      git.DerivedStatus
-	Rows        []Row
-	Collapsed   map[git.SCMSection]bool
-	RowBuilder  RowBuilder
-	Cursor      int
-	Scroll      int
-	HoverRow    int // -1 when none
-	AutoPreview bool
-	Cat         i18n.Catalog
-	Now         func() time.Time
+	RepoState        git.RepoState
+	Status           git.DerivedStatus
+	Rows             []Row
+	Collapsed        map[git.SCMSection]bool
+	CollapsedFolders map[string]bool
+	ViewMode         string // "list" | "tree"
+	RowBuilder       RowBuilder
+	Cursor           int
+	Scroll           int
+	HoverRow         int // -1 when none
+	AutoPreview      bool
+	Cat              i18n.Catalog
+	Now              func() time.Time
 
 	lastClickRow int
 	lastClickAt  time.Time
@@ -114,14 +132,15 @@ type Model struct {
 // New creates a Source Control sidebar model.
 func New(cat i18n.Catalog) Model {
 	return Model{
-		RepoState:    git.RepoUnknown,
-		Collapsed:    make(map[git.SCMSection]bool),
-		RowBuilder:   BuildListRows,
-		HoverRow:     -1,
-		AutoPreview:  true,
-		Cat:          cat,
-		Now:          time.Now,
-		lastClickRow: -1,
+		RepoState:        git.RepoUnknown,
+		Collapsed:        make(map[git.SCMSection]bool),
+		CollapsedFolders: make(map[string]bool),
+		ViewMode:         ViewModeList,
+		HoverRow:         -1,
+		AutoPreview:      true,
+		Cat:              cat,
+		Now:              time.Now,
+		lastClickRow:     -1,
 	}
 }
 
@@ -130,6 +149,33 @@ func (m Model) clock() time.Time {
 		return m.Now()
 	}
 	return time.Now()
+}
+
+// SetViewMode switches between "list" and "tree" modes and rebuilds rows while preserving cursor.
+func (m *Model) SetViewMode(mode string, viewportH int) {
+	if mode != ViewModeTree {
+		mode = ViewModeList
+	}
+	if m.ViewMode == mode && len(m.Rows) > 0 {
+		return
+	}
+	var prevKey string
+	prevCursor := m.Cursor
+	if prevCursor >= 0 && prevCursor < len(m.Rows) {
+		prevKey = m.Rows[prevCursor].CursorKey()
+	}
+	m.ViewMode = mode
+	m.rebuildRows()
+	m.restoreCursor(prevKey, prevCursor, viewportH)
+}
+
+// ToggleViewMode toggles between list and tree view modes.
+func (m *Model) ToggleViewMode(viewportH int) {
+	if m.ViewMode == ViewModeTree {
+		m.SetViewMode(ViewModeList, viewportH)
+	} else {
+		m.SetViewMode(ViewModeTree, viewportH)
+	}
 }
 
 // SetRepoState updates the repository detection state.
@@ -144,7 +190,7 @@ func (m *Model) SetRepoState(state git.RepoState) {
 }
 
 // SetStatus replaces the derived status, rebuilds rows, and restores the cursor
-// by matching the previous "section+path" key (Design D12).
+// by matching the previous CursorKey (Design D11/D12).
 func (m *Model) SetStatus(status git.DerivedStatus, viewportH int) {
 	var prevKey string
 	prevCursor := m.Cursor
@@ -154,14 +200,15 @@ func (m *Model) SetStatus(status git.DerivedStatus, viewportH int) {
 
 	m.Status = status
 	m.rebuildRows()
+	m.restoreCursor(prevKey, prevCursor, viewportH)
+}
 
+func (m *Model) restoreCursor(prevKey string, prevCursor, viewportH int) {
 	if len(m.Rows) == 0 {
 		m.Cursor = 0
 		m.Scroll = 0
 		return
 	}
-
-	// Restore cursor to the same section+path key if still present.
 	if prevKey != "" {
 		for i, r := range m.Rows {
 			if r.CursorKey() == prevKey {
@@ -171,21 +218,26 @@ func (m *Model) SetStatus(status git.DerivedStatus, viewportH int) {
 			}
 		}
 	}
-
-	// Otherwise stay near the previous row index.
 	m.Cursor = min(max(prevCursor, 0), len(m.Rows)-1)
 	m.ensureVisible(viewportH)
 }
 
 func (m *Model) rebuildRows() {
-	builder := m.RowBuilder
-	if builder == nil {
-		builder = BuildListRows
-	}
 	if m.Collapsed == nil {
 		m.Collapsed = make(map[git.SCMSection]bool)
 	}
-	m.Rows = builder(m.Status, m.Collapsed, m.Cat)
+	if m.CollapsedFolders == nil {
+		m.CollapsedFolders = make(map[string]bool)
+	}
+	if m.RowBuilder != nil {
+		m.Rows = m.RowBuilder(m.Status, m.Collapsed, m.Cat)
+		return
+	}
+	if m.ViewMode == ViewModeTree {
+		m.Rows = BuildTreeRows(m.Status, m.Collapsed, m.CollapsedFolders, m.Cat)
+		return
+	}
+	m.Rows = BuildListRows(m.Status, m.Collapsed, m.Cat)
 }
 
 // SelectedRow returns the currently selected row, if any.
@@ -203,6 +255,32 @@ func (m Model) SelectedItem() (git.SCMItem, bool) {
 		return git.SCMItem{}, false
 	}
 	return row.Item, true
+}
+
+func (m Model) sectionItems(sec git.SCMSection) []git.SCMItem {
+	switch sec {
+	case git.SectionMerge:
+		return m.Status.MergeChanges
+	case git.SectionStaged:
+		return m.Status.StagedChanges
+	case git.SectionChanges:
+		return m.Status.Changes
+	default:
+		return nil
+	}
+}
+
+func (m Model) itemsForRow(row Row) []git.SCMItem {
+	switch row.Kind {
+	case RowSectionHeader:
+		return m.sectionItems(row.Section)
+	case RowFolder:
+		return row.Items
+	case RowItem:
+		return []git.SCMItem{row.Item}
+	default:
+		return nil
+	}
 }
 
 // SetHover updates the hovered row from a local sidebar Y coordinate.
@@ -295,73 +373,179 @@ func (m Model) HandleKey(k string, viewportH int) (Model, Action) {
 		m.ensureVisible(viewportH)
 		return m, m.autoPreviewAction(prevCursor)
 
+	case "t":
+		m.ToggleViewMode(viewportH)
+		return m, Action{}
+
+	case "s", "+":
+		row, ok := m.SelectedRow()
+		if !ok {
+			return m, Action{}
+		}
+		if row.Section != git.SectionChanges && row.Section != git.SectionMerge {
+			return m, Action{}
+		}
+		items := m.itemsForRow(row)
+		if len(items) == 0 {
+			return m, Action{}
+		}
+		return m, Action{Kind: ActionStage, Items: items, Section: row.Section}
+
+	case "S":
+		if len(m.Status.Changes) == 0 {
+			return m, Action{}
+		}
+		return m, Action{Kind: ActionStage, Items: m.Status.Changes, Section: git.SectionChanges, All: true}
+
+	case "u", "-":
+		row, ok := m.SelectedRow()
+		if !ok || row.Section != git.SectionStaged {
+			return m, Action{}
+		}
+		items := m.itemsForRow(row)
+		if len(items) == 0 {
+			return m, Action{}
+		}
+		return m, Action{Kind: ActionUnstage, Items: items, Section: git.SectionStaged}
+
+	case "U":
+		if len(m.Status.StagedChanges) == 0 {
+			return m, Action{}
+		}
+		return m, Action{Kind: ActionUnstage, Items: m.Status.StagedChanges, Section: git.SectionStaged, All: true}
+
+	case "d":
+		row, ok := m.SelectedRow()
+		if !ok {
+			return m, Action{}
+		}
+		if row.Section != git.SectionChanges {
+			return m, Action{Kind: ActionDiscardBlocked, Section: row.Section}
+		}
+		items := m.itemsForRow(row)
+		if len(items) == 0 {
+			return m, Action{}
+		}
+		return m, Action{
+			Kind:    ActionDiscard,
+			Items:   items,
+			Section: git.SectionChanges,
+			All:     row.Kind == RowSectionHeader,
+		}
+
+	case "D":
+		if len(m.Status.Changes) == 0 {
+			return m, Action{}
+		}
+		return m, Action{
+			Kind:    ActionDiscard,
+			Items:   m.Status.Changes,
+			Section: git.SectionChanges,
+			All:     true,
+		}
+
 	case "h", "left":
 		row, ok := m.SelectedRow()
 		if !ok {
 			return m, Action{}
 		}
-		if row.Kind == RowSectionHeader {
+		switch row.Kind {
+		case RowSectionHeader:
 			if !m.Collapsed[row.Section] {
 				m.Collapsed[row.Section] = true
 				m.rebuildRows()
 				m.clamp(viewportH)
 			}
 			return m, Action{}
-		}
-		// Move cursor to parent section header.
-		for i := m.Cursor - 1; i >= 0; i-- {
-			if m.Rows[i].Kind == RowSectionHeader {
-				m.Cursor = i
-				m.ensureVisible(viewportH)
-				break
+		case RowFolder:
+			fk := FolderCollapseKey(row.Section, row.FolderPath)
+			if !m.CollapsedFolders[fk] {
+				m.CollapsedFolders[fk] = true
+				m.rebuildRows()
+				m.clamp(viewportH)
+				return m, Action{}
 			}
+			m.jumpToParent(row, viewportH)
+			return m, Action{}
+		default:
+			m.jumpToParent(row, viewportH)
+			return m, Action{}
 		}
-		return m, Action{}
 
 	case "l", "right":
 		row, ok := m.SelectedRow()
 		if !ok {
 			return m, Action{}
 		}
-		if row.Kind == RowSectionHeader {
+		switch row.Kind {
+		case RowSectionHeader:
 			if m.Collapsed[row.Section] {
 				m.Collapsed[row.Section] = false
 				m.rebuildRows()
 				m.clamp(viewportH)
-			} else if m.Cursor+1 < len(m.Rows) && m.Rows[m.Cursor+1].Kind == RowItem {
+			} else if m.Cursor+1 < len(m.Rows) && m.Rows[m.Cursor+1].Section == row.Section {
 				m.Cursor++
 				m.ensureVisible(viewportH)
 				return m, m.autoPreviewAction(prevCursor)
 			}
 			return m, Action{}
+		case RowFolder:
+			fk := FolderCollapseKey(row.Section, row.FolderPath)
+			if m.CollapsedFolders[fk] {
+				m.CollapsedFolders[fk] = false
+				m.rebuildRows()
+				m.clamp(viewportH)
+			} else if m.Cursor+1 < len(m.Rows) && m.Rows[m.Cursor+1].Section == row.Section && m.Rows[m.Cursor+1].Depth > row.Depth {
+				m.Cursor++
+				m.ensureVisible(viewportH)
+				return m, m.autoPreviewAction(prevCursor)
+			}
+			return m, Action{}
+		default:
+			return m, Action{Kind: ActionPreviewNow, Item: row.Item}
 		}
-		return m, Action{Kind: ActionPreviewNow, Item: row.Item}
 
 	case "enter":
 		row, ok := m.SelectedRow()
 		if !ok {
 			return m, Action{}
 		}
-		if row.Kind == RowSectionHeader {
+		switch row.Kind {
+		case RowSectionHeader:
 			m.Collapsed[row.Section] = !m.Collapsed[row.Section]
 			m.rebuildRows()
 			m.clamp(viewportH)
 			return m, Action{}
+		case RowFolder:
+			fk := FolderCollapseKey(row.Section, row.FolderPath)
+			m.CollapsedFolders[fk] = !m.CollapsedFolders[fk]
+			m.rebuildRows()
+			m.clamp(viewportH)
+			return m, Action{}
+		default:
+			return m, Action{Kind: ActionOpenPinned, Item: row.Item}
 		}
-		return m, Action{Kind: ActionOpenPinned, Item: row.Item}
 
 	case "space", " ":
 		row, ok := m.SelectedRow()
 		if !ok {
 			return m, Action{}
 		}
-		if row.Kind == RowSectionHeader {
+		switch row.Kind {
+		case RowSectionHeader:
 			m.Collapsed[row.Section] = !m.Collapsed[row.Section]
 			m.rebuildRows()
 			m.clamp(viewportH)
 			return m, Action{}
+		case RowFolder:
+			fk := FolderCollapseKey(row.Section, row.FolderPath)
+			m.CollapsedFolders[fk] = !m.CollapsedFolders[fk]
+			m.rebuildRows()
+			m.clamp(viewportH)
+			return m, Action{}
+		default:
+			return m, Action{Kind: ActionPreviewNow, Item: row.Item}
 		}
-		return m, Action{Kind: ActionPreviewNow, Item: row.Item}
 
 	case "o":
 		if it, ok := m.SelectedItem(); ok {
@@ -373,29 +557,119 @@ func (m Model) HandleKey(k string, viewportH int) (Model, Action) {
 	return m, Action{}
 }
 
-func headerRefreshLayout(w int, icons theme.IconSet) (refreshX, refreshW int) {
-	rw := textenc.Width(icons.Refresh)
-	rx := w - 1 - rw
-	return rx, rw
+func (m *Model) jumpToParent(row Row, viewportH int) {
+	for i := m.Cursor - 1; i >= 0; i-- {
+		r := m.Rows[i]
+		if r.Section != row.Section {
+			break
+		}
+		if row.Kind == RowItem && row.Depth > 0 && r.Kind == RowFolder && r.Depth == row.Depth-1 {
+			m.Cursor = i
+			m.ensureVisible(viewportH)
+			return
+		}
+		if row.Kind == RowFolder && row.Depth > 0 && r.Kind == RowFolder && r.Depth == row.Depth-1 {
+			m.Cursor = i
+			m.ensureVisible(viewportH)
+			return
+		}
+		if r.Kind == RowSectionHeader {
+			m.Cursor = i
+			m.ensureVisible(viewportH)
+			return
+		}
+	}
+}
+
+type headerLayout struct {
+	toggleX, toggleW   int
+	refreshX, refreshW int
+	totalW             int
+}
+
+func (m Model) headerViewIcon(icons theme.IconSet) string {
+	if m.ViewMode == ViewModeTree {
+		return icons.ViewList
+	}
+	return icons.ViewTree
+}
+
+func (m Model) headerButtonsLayout(width int, icons theme.IconSet) headerLayout {
+	toggleIcon := m.headerViewIcon(icons)
+	refreshIcon := icons.Refresh
+	tw := textenc.Width(toggleIcon)
+	rw := textenc.Width(refreshIcon)
+	// Rendered right suffix: " " + toggleIcon + " " + refreshIcon + " "
+	totalW := 1 + tw + 1 + rw + 1
+	rx := width - 1 - rw
+	tx := rx - 1 - tw
+	return headerLayout{
+		toggleX:  tx,
+		toggleW:  tw,
+		refreshX: rx,
+		refreshW: rw,
+		totalW:   totalW,
+	}
+}
+
+type sectionActionHit struct {
+	label  string
+	startX int
+	endX   int
+	kind   ActionKind
+}
+
+func sectionHeaderActionHits(sec git.SCMSection, width int) (rightText string, hits []sectionActionHit) {
+	switch sec {
+	case git.SectionStaged:
+		const btn = "(-)"
+		rightText = " " + btn + " "
+		bw := textenc.Width(btn)
+		startX := width - 1 - bw
+		if startX >= 0 {
+			hits = []sectionActionHit{{label: btn, startX: startX, endX: startX + bw, kind: ActionUnstage}}
+		}
+	case git.SectionChanges:
+		const stageBtn = "(+)"
+		const discardBtn = "(discard)"
+		rightText = " " + stageBtn + " " + discardBtn + " "
+		dw := textenc.Width(discardBtn)
+		sw := textenc.Width(stageBtn)
+		dStart := width - 1 - dw
+		sStart := dStart - 1 - sw
+		if sStart >= 0 {
+			hits = []sectionActionHit{
+				{label: stageBtn, startX: sStart, endX: sStart + sw, kind: ActionStage},
+				{label: discardBtn, startX: dStart, endX: dStart + dw, kind: ActionDiscard},
+			}
+		}
+	default:
+		// SectionMerge has no (-) or (discard) button (SPEC §7.1, Task 3.5).
+	}
+	return rightText, hits
 }
 
 // HandleClick processes a left mouse click at local coordinates inside the SCM sidebar.
 func (m Model) HandleClick(localX, localY, width, viewportH int, icons theme.IconSet) (Model, Action) {
-	// Row 0: Header ("ソース管理" + refresh icon at right)
+	// Row 0: Header ("ソース管理" + view-toggle + refresh icon at right)
 	if localY == 0 {
-		rx, rw := headerRefreshLayout(width, icons)
-		if localX >= rx && localX < rx+rw {
+		hl := m.headerButtonsLayout(width, icons)
+		if localX >= hl.refreshX && localX < hl.refreshX+hl.refreshW {
 			return m, Action{Kind: ActionReload}
+		}
+		if localX >= hl.toggleX && localX < hl.toggleX+hl.toggleW {
+			m.ToggleViewMode(viewportH)
+			return m, Action{}
 		}
 		return m, Action{}
 	}
 
-	// Row 1: Branch row (not interactive in M3)
+	// Row 1: Branch row
 	if localY == 1 {
 		return m, Action{}
 	}
 
-	// Row 2+: List rows
+	// Row 2+: List/tree rows
 	idx := localY - 2 + m.Scroll
 	if idx < 0 || idx >= len(m.Rows) {
 		return m, Action{}
@@ -410,7 +684,25 @@ func (m Model) HandleClick(localX, localY, width, viewportH int, icons theme.Ico
 	m.lastClickAt = now
 
 	if row.Kind == RowSectionHeader {
+		_, hits := sectionHeaderActionHits(row.Section, width)
+		for _, hit := range hits {
+			if localX >= hit.startX && localX < hit.endX {
+				items := m.sectionItems(row.Section)
+				if len(items) == 0 {
+					return m, Action{}
+				}
+				return m, Action{Kind: hit.kind, Items: items, Section: row.Section, All: true}
+			}
+		}
 		m.Collapsed[row.Section] = !m.Collapsed[row.Section]
+		m.rebuildRows()
+		m.clamp(viewportH)
+		return m, Action{}
+	}
+
+	if row.Kind == RowFolder {
+		fk := FolderCollapseKey(row.Section, row.FolderPath)
+		m.CollapsedFolders[fk] = !m.CollapsedFolders[fk]
 		m.rebuildRows()
 		m.clamp(viewportH)
 		return m, Action{}
@@ -513,7 +805,7 @@ func (m Model) View(width, height int, focused, hoverEnabled bool, th theme.Them
 		lines[i] = blank
 	}
 
-	// Row 0: Header ("ソース管理" + refresh icon)
+	// Row 0: Header ("ソース管理" + view toggle + refresh icon)
 	lines[0] = m.renderHeader(width, th, icons)
 
 	// Disabled / non-repo reason display
@@ -565,7 +857,7 @@ func (m Model) View(width, height int, focused, hoverEnabled bool, th theme.Them
 
 func (m Model) renderHeader(width int, th theme.Theme, icons theme.IconSet) string {
 	title := " " + m.Cat.T(i18n.KeySCMTitle)
-	actions := " " + icons.Refresh + " "
+	actions := " " + m.headerViewIcon(icons) + " " + icons.Refresh + " "
 	actW := textenc.Width(actions)
 	if actW >= width {
 		return th.Render(textenc.FitWidth(title, width), th.Fg, th.SidebarBg, true)
@@ -596,22 +888,60 @@ func (m Model) renderRow(idx int, row Row, width int, focused, hoverEnabled bool
 		if selected && focused {
 			fg = th.ListActiveSelectionFg
 		}
-		countPart := " " + strconv.Itoa(row.Count) + " "
-		countW := textenc.Width(countPart)
 		titleText := " " + chev + " " + row.Title
-		if countW >= width {
+		countStr := " " + strconv.Itoa(row.Count)
+		actionRight, _ := sectionHeaderActionHits(row.Section, width)
+		if actionRight == "" {
+			right := countStr + " "
+			rightW := textenc.Width(right)
+			if rightW >= width {
+				return th.Render(textenc.FitWidth(titleText, width), fg, bg, true)
+			}
+			left := textenc.FitWidth(titleText, width-rightW)
+			return th.Render(left+right, fg, bg, true)
+		}
+		rightW := textenc.Width(countStr) + textenc.Width(actionRight)
+		if rightW >= width {
 			return th.Render(textenc.FitWidth(titleText, width), fg, bg, true)
 		}
-		left := textenc.FitWidth(titleText, width-countW)
-		return th.Render(left+countPart, fg, bg, true)
+		left := textenc.FitWidth(titleText, width-rightW)
+		return th.Render(left+countStr, fg, bg, true) + th.Render(actionRight, th.MutedFg, bg, false)
 	}
 
-	// RowItem: "    <name>  <dim dir> ... <statusLetter> "
+	if row.Kind == RowFolder {
+		fk := FolderCollapseKey(row.Section, row.FolderPath)
+		chev := icons.ChevronOpen
+		folderIcon := icons.FolderOpen
+		if m.CollapsedFolders[fk] {
+			chev = icons.ChevronShut
+			folderIcon = icons.FolderShut
+		}
+		fg := th.Fg
+		if selected && focused {
+			fg = th.ListActiveSelectionFg
+		}
+		indent := strings.Repeat("  ", row.Depth+1)
+		var label strings.Builder
+		label.WriteString(indent)
+		label.WriteString(chev)
+		label.WriteByte(' ')
+		if folderIcon != "" {
+			label.WriteString(folderIcon)
+			label.WriteByte(' ')
+		}
+		label.WriteString(textenc.SanitizeSingleLine(row.FolderLabel))
+		return th.Render(textenc.FitWidth(label.String(), width), fg, bg, false)
+	}
+
+	// RowItem
 	it := row.Item
 	base := path.Base(it.NFCPath)
-	dir := path.Dir(it.NFCPath)
-	if dir == "." || dir == "/" {
-		dir = ""
+	dir := ""
+	if m.ViewMode != ViewModeTree {
+		d := path.Dir(it.NFCPath)
+		if d != "." && d != "/" {
+			dir = d
+		}
 	}
 	nameLabel := textenc.SanitizeSingleLine(base)
 	if it.Status == git.StatusRenamed && it.NFCOldPath != "" {
@@ -627,9 +957,14 @@ func (m Model) renderRow(idx int, row Row, width int, focused, hoverEnabled bool
 	badgeW := textenc.Width(badge)
 	badgeFg := th.GitColor(letter)
 
+	prefix := "    "
+	if m.ViewMode == ViewModeTree {
+		prefix = strings.Repeat("  ", row.Depth+2)
+	}
+
 	avail := width - badgeW
 	if avail <= 0 {
-		return th.Render(textenc.FitWidth("    "+nameLabel, width), th.Fg, bg, false)
+		return th.Render(textenc.FitWidth(prefix+nameLabel, width), th.Fg, bg, false)
 	}
 
 	nameFg := th.Fg
@@ -638,7 +973,6 @@ func (m Model) renderRow(idx int, row Row, width int, focused, hoverEnabled bool
 	}
 	dirFg := th.MutedFg
 
-	prefix := "    "
 	prefixW := textenc.Width(prefix)
 	nameW := textenc.Width(nameLabel)
 

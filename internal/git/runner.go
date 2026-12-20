@@ -158,6 +158,15 @@ func FormatError(err error) (toastLine string, fullDetail string) {
 	if err == nil {
 		return "", ""
 	}
+	var lockErr *IndexLockError
+	if errors.As(err, &lockErr) {
+		full := lockErr.Error()
+		var ge *GitError
+		if errors.As(lockErr.Cause, &ge) && ge.FullStderr() != "" {
+			full = lockErr.Error() + "\n" + ge.FullStderr()
+		}
+		return lockErr.Error(), full
+	}
 	var ge *GitError
 	if errors.As(err, &ge) {
 		return ge.FirstLine(), ge.FullStderr()

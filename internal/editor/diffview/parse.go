@@ -186,12 +186,18 @@ func Parse(raw []byte) ParsedDiff {
 // FlattenRows builds the flat list of unified diff rows, inserting LineOmitted
 // separators between consecutive hunks (SPEC §8.4).
 func FlattenRows(pd ParsedDiff) []DiffLine {
+	return FlattenRowsEx(pd, false)
+}
+
+// FlattenRowsEx builds unified diff rows; when fullFile is true, LineOmitted
+// separator rows are never inserted (SPEC diff-viewer).
+func FlattenRowsEx(pd ParsedDiff, fullFile bool) []DiffLine {
 	if pd.Kind != DiffHunks || len(pd.Hunks) == 0 {
 		return nil
 	}
 	var rows []DiffLine
 	for i, h := range pd.Hunks {
-		if i > 0 {
+		if i > 0 && !fullFile {
 			prev := pd.Hunks[i-1]
 			gap := h.NewStart - (prev.NewStart + prev.NewLines)
 			if gap <= 0 {

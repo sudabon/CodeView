@@ -1,0 +1,26 @@
+ E  ソース管理          T R |                                                                       
+    * main                  |                                                                       
+|G  v 変更 15 (+) (discard) | ファイルを選択してください                                            
+ 15    file_01.txt        U |                                                                       
+       file_02.txt        U |  ┌─ 15 件の変更をすべて破棄しますか? ─┐                               
+       file_03.txt        U |  │   file_01.txt                      │                               
+       file_04.txt        U |  │   file_02.txt                      │                               
+       file_05.txt        U |  │   file_03.txt                      │                               
+       file_06.txt        U |  │   file_04.txt                      │                               
+       file_07.txt        U |  │   file_05.txt                      │                               
+       file_08.txt        U |  │   file_06.txt                      │                               
+       file_09.txt        U |  │   file_07.txt                      │                               
+       file_10.txt        U |  │   file_08.txt                      │                               
+       file_11.txt        U |  │   file_09.txt                      │                               
+       file_12.txt        U |  │   file_10.txt                      │                               
+       file_13.txt        U |  │   ほか 5 件                        │                               
+       file_14.txt        U |  │                                    │                               
+       file_15.txt        U |  │ この操作は元に戻せません           │                               
+                            |  ├────────────────────────────────────┤                               
+                            |  │       実行     [ キャンセル ]      │                               
+                            |  └────────────────────────────────────┘                               
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+ main                                                                                      ?:ヘルプ 

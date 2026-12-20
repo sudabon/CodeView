@@ -19,7 +19,7 @@ import (
 
 const hScrollStep = 4
 
-// Model holds the per-tab state of a unified diff viewer.
+// Model holds the per-tab state of a unified/split diff viewer.
 type Model struct {
 	Spec        git.DiffSpec
 	AbsPath     string
@@ -27,8 +27,14 @@ type Model struct {
 	TabName     string // e.g. "model.go (Working Tree)" or "model.go (Index)"
 	Parsed      ParsedDiff
 	Rows        []DiffLine
+	SplitRows   []SplitRow
 	Language    string
 	Err         error
+
+	// Per-tab display options (SPEC §8.4, Design D9/D10)
+	LayoutMode     string // "auto" | "unified" | "split" (from config)
+	LayoutOverride string // "" | "unified" | "split" (set by 'v', opts out of auto)
+	SplitMinWidth  int    // default 140
 
 	// Last observed status fields for auto-reload change detection (Design D6).
 	LastXY        string
@@ -36,11 +42,12 @@ type Model struct {
 	LastIndexHash string
 
 	// Navigation & display state
-	CursorRow int // 0-based index into Rows
-	ScrollY   int // 0-based top index into Rows
+	CursorRow int // 0-based index into active row slice (Rows or SplitRows)
+	ScrollY   int // 0-based top index into active row slice
 	ScrollX   int // horizontal column offset (ignored when Wrap is true)
 	TabSize   int
 	Wrap      bool
+	lastWidth int
 
 	// Search state (reuses viewer.FindMatches semantics)
 	SearchQuery   string
@@ -63,11 +70,88 @@ func New(spec git.DiffSpec, absPath, relPath string, tabSize int, wrap bool, cat
 		AbsPath:       absPath,
 		RelPath:       relPath,
 		TabName:       FormatTabTitle(spec),
+		LayoutMode:    LayoutAuto,
+		SplitMinWidth: DefaultSplitMinWidth,
 		TabSize:       tabSize,
 		Wrap:          wrap,
 		SearchCurrent: -1,
 		Cat:           cat,
 	}
+}
+
+func (m Model) splitMinWidth() int {
+	if m.SplitMinWidth > 0 {
+		return m.SplitMinWidth
+	}
+	return DefaultSplitMinWidth
+}
+
+// EffectiveSplit reports whether this tab should render in split mode for editorW (SPEC §8.4, Design D9).
+func (m Model) EffectiveSplit(editorW int) bool {
+	switch m.LayoutOverride {
+	case LayoutSplit:
+		return true
+	case LayoutUnified:
+		return false
+	}
+	switch m.LayoutMode {
+	case LayoutSplit:
+		return true
+	case LayoutUnified:
+		return false
+	default:
+		if editorW <= 0 {
+			editorW = m.lastWidth
+		}
+		return editorW >= m.splitMinWidth()
+	}
+}
+
+// ToggleLayout flips this tab between unified and split, opting it out of auto width switching (Design D9).
+func (m Model) ToggleLayout(editorW, viewportH int) Model {
+	if editorW > 0 {
+		m.lastWidth = editorW
+	}
+	if m.EffectiveSplit(editorW) {
+		m.LayoutOverride = LayoutUnified
+	} else {
+		m.LayoutOverride = LayoutSplit
+	}
+	n := m.activeRowCount(editorW)
+	if n == 0 {
+		m.CursorRow = 0
+		m.ScrollY = 0
+	} else {
+		m.CursorRow = min(max(m.CursorRow, 0), n-1)
+		m.ensureVisibleIn(editorW, m.bodyRows(viewportH))
+	}
+	if m.SearchActive && m.SearchQuery != "" {
+		m.recomputeSearch(false)
+	}
+	return m
+}
+
+// ToggleFullFile flips full-file vs hunk display mode on Spec (caller must refetch diff).
+func (m Model) ToggleFullFile() Model {
+	m.Spec.FullFile = !m.Spec.FullFile
+	return m
+}
+
+// ToggleIgnoreWhitespace flips ignore-whitespace (-w) on Spec (caller must refetch diff).
+func (m Model) ToggleIgnoreWhitespace() Model {
+	m.Spec.IgnoreWhitespace = !m.Spec.IgnoreWhitespace
+	return m
+}
+
+func (m Model) activeRowCount(editorW int) int {
+	if m.EffectiveSplit(editorW) {
+		return len(m.SplitRows)
+	}
+	return len(m.Rows)
+}
+
+func (m Model) omittedKey() i18n.Key {
+	return i18n.KeyDiffHunkOmitted
 }
 
 // FormatTabTitle returns "<filename> (Working Tree)" or "<filename> (Index)" (SPEC §8.1 / editor-tabs spec).
@@ -108,6 +192,7 @@ func (m Model) ApplyDiff(raw []byte, err error, styleName string, isLight bool) 
 		m.Err = err
 		m.Parsed = ParsedDiff{Kind: DiffError, Err: err}
 		m.Rows = nil
+		m.SplitRows = nil
 		m.CursorRow = 0
 		m.ScrollY = 0
 		return m
@@ -116,15 +201,17 @@ func (m Model) ApplyDiff(raw []byte, err error, styleName string, isLight bool) 
 	m.Err = nil
 	pd := Parse(raw)
 	m.Parsed = pd
-	rows := FlattenRows(pd)
+	rows := FlattenRowsEx(pd, m.Spec.FullFile)
 	if len(rows) > 0 {
 		rows, m.Language = HighlightRows(m.Spec.Path, rows, styleName, isLight)
 	} else {
 		m.Language = highlight.DetectLanguage(m.Spec.Path, "")
 	}
 	m.Rows = rows
+	m.SplitRows = BuildSplitRows(rows, m.Spec.FullFile)
 
-	if len(m.Rows) == 0 {
+	n := m.activeRowCount(m.lastWidth)
+	if n == 0 {
 		m.CursorRow = 0
 		m.ScrollY = 0
 		return m
@@ -142,15 +229,24 @@ func (m Model) ApplyDiff(raw []byte, err error, styleName string, isLight bool) 
 			}
 		}
 		hunkStartRow := 0
-		for i, r := range m.Rows {
-			if r.HunkIdx == bestHunk {
-				hunkStartRow = i
-				break
+		if m.EffectiveSplit(m.lastWidth) {
+			for i, sr := range m.SplitRows {
+				if sr.HunkIdx == bestHunk {
+					hunkStartRow = i
+					break
+				}
+			}
+		} else {
+			for i, r := range m.Rows {
+				if r.HunkIdx == bestHunk {
+					hunkStartRow = i
+					break
+				}
 			}
 		}
-		target := min(hunkStartRow+prevOffsetInHunk, len(m.Rows)-1)
+		target := min(hunkStartRow+prevOffsetInHunk, n-1)
 		m.ScrollY = target
-		m.CursorRow = min(max(m.CursorRow, 0), len(m.Rows)-1)
+		m.CursorRow = min(max(m.CursorRow, 0), n-1)
 		if m.CursorRow < m.ScrollY {
 			m.CursorRow = m.ScrollY
 		}
@@ -177,6 +273,23 @@ func absInt(x int) int {
 // corresponding to CursorRow. For deleted lines, returns the immediately following
 // new-file line (SPEC diff-viewer).
 func (m Model) ExternalEditorLine() int {
+	if m.EffectiveSplit(m.lastWidth) && len(m.SplitRows) > 0 {
+		idx := min(max(m.CursorRow, 0), len(m.SplitRows)-1)
+		if sr := m.SplitRows[idx]; sr.Right != nil && sr.Right.NewLine > 0 {
+			return sr.Right.NewLine
+		}
+		for i := idx + 1; i < len(m.SplitRows); i++ {
+			if sr := m.SplitRows[i]; sr.Right != nil && sr.Right.NewLine > 0 {
+				return sr.Right.NewLine
+			}
+		}
+		for i := idx - 1; i >= 0; i-- {
+			if sr := m.SplitRows[i]; sr.Right != nil && sr.Right.NewLine > 0 {
+				return sr.Right.NewLine
+			}
+		}
+		return 1
+	}
 	if len(m.Rows) == 0 {
 		return 1
 	}
@@ -357,44 +470,52 @@ func (m Model) ToggleWrap() Model {
 
 // HandleKey processes editor navigation keys on the diff viewer.
 func (m Model) HandleKey(k string, viewportH int) Model {
-	if len(m.Rows) == 0 {
+	return m.HandleKeyWithWidth(k, m.lastWidth, viewportH)
+}
+
+// HandleKeyWithWidth processes editor navigation keys with awareness of editor width (split vs unified).
+func (m Model) HandleKeyWithWidth(k string, editorW, viewportH int) Model {
+	if editorW > 0 {
+		m.lastWidth = editorW
+	}
+	n := m.activeRowCount(editorW)
+	if n == 0 {
 		if k == "w" {
 			return m.ToggleWrap()
 		}
 		return m
 	}
 	effH := m.bodyRows(viewportH)
-	n := len(m.Rows)
 
 	switch k {
 	case "j", "down":
 		if m.CursorRow < n-1 {
 			m.CursorRow++
 		}
-		m.ensureVisible(effH)
+		m.ensureVisibleIn(editorW, effH)
 	case "k", "up":
 		if m.CursorRow > 0 {
 			m.CursorRow--
 		}
-		m.ensureVisible(effH)
+		m.ensureVisibleIn(editorW, effH)
 	case "ctrl+d":
 		m.CursorRow = min(m.CursorRow+max(effH/2, 1), n-1)
-		m.ensureVisible(effH)
+		m.ensureVisibleIn(editorW, effH)
 	case "ctrl+u":
 		m.CursorRow = max(m.CursorRow-max(effH/2, 1), 0)
-		m.ensureVisible(effH)
+		m.ensureVisibleIn(editorW, effH)
 	case "pgdown", "space", " ":
 		m.CursorRow = min(m.CursorRow+max(effH, 1), n-1)
-		m.ensureVisible(effH)
+		m.ensureVisibleIn(editorW, effH)
 	case "pgup":
 		m.CursorRow = max(m.CursorRow-max(effH, 1), 0)
-		m.ensureVisible(effH)
+		m.ensureVisibleIn(editorW, effH)
 	case "g", "home":
 		m.CursorRow = 0
-		m.ensureVisible(effH)
+		m.ensureVisibleIn(editorW, effH)
 	case "G", "end":
 		m.CursorRow = n - 1
-		m.ensureVisible(effH)
+		m.ensureVisibleIn(editorW, effH)
 	case "l", "right":
 		if !m.Wrap {
 			m.ScrollX += hScrollStep
@@ -409,23 +530,126 @@ func (m Model) HandleKey(k string, viewportH int) Model {
 		m = m.PrevMatch(viewportH)
 	case "w":
 		m = m.ToggleWrap()
+	case "]":
+		m = m.NextHunk(editorW, viewportH)
+	case "[":
+		m = m.PrevHunk(editorW, viewportH)
 	}
+	return m
+}
+
+// hunkStarts returns the 0-based row indices where each hunk (or change block in full-file mode) starts.
+func (m Model) hunkStarts(editorW int) []int {
+	isSplit := m.EffectiveSplit(editorW)
+	if m.Spec.FullFile {
+		// Full-file mode collapses into a single git hunk; jump between contiguous change blocks.
+		var starts []int
+		inChange := false
+		if isSplit {
+			for i, sr := range m.SplitRows {
+				changed := (sr.Left != nil && sr.Left.Kind != LineContext) || (sr.Right != nil && sr.Right.Kind != LineContext)
+				if changed && !inChange {
+					starts = append(starts, i)
+					inChange = true
+				} else if !changed {
+					inChange = false
+				}
+			}
+		} else {
+			for i, r := range m.Rows {
+				changed := r.Kind == LineAdded || r.Kind == LineDeleted
+				if changed && !inChange {
+					starts = append(starts, i)
+					inChange = true
+				} else if !changed {
+					inChange = false
+				}
+			}
+		}
+		return starts
+	}
+
+	var starts []int
+	lastHunk := -1
+	if isSplit {
+		for i, sr := range m.SplitRows {
+			if sr.HunkIdx >= 0 && sr.HunkIdx != lastHunk {
+				starts = append(starts, i)
+				lastHunk = sr.HunkIdx
+			}
+		}
+	} else {
+		for i, r := range m.Rows {
+			if r.HunkIdx >= 0 && r.HunkIdx != lastHunk {
+				starts = append(starts, i)
+				lastHunk = r.HunkIdx
+			}
+		}
+	}
+	return starts
+}
+
+// NextHunk moves the cursor to the start of the next hunk (no-op at the last hunk, SPEC diff-viewer).
+func (m Model) NextHunk(editorW, viewportH int) Model {
+	starts := m.hunkStarts(editorW)
+	if len(starts) == 0 {
+		return m
+	}
+	for _, s := range starts {
+		if s > m.CursorRow {
+			m.CursorRow = s
+			m.ensureVisibleIn(editorW, m.bodyRows(viewportH))
+			return m
+		}
+	}
+	return m
+}
+
+// PrevHunk moves the cursor to the start of the previous hunk (no-op at/before the first hunk, SPEC diff-viewer).
+func (m Model) PrevHunk(editorW, viewportH int) Model {
+	starts := m.hunkStarts(editorW)
+	if len(starts) == 0 {
+		return m
+	}
+	// Find which hunk index currently contains CursorRow (highest start <= CursorRow).
+	curIdx := -1
+	for i, s := range starts {
+		if s <= m.CursorRow {
+			curIdx = i
+		} else {
+			break
+		}
+	}
+	if curIdx <= 0 {
+		return m
+	}
+	m.CursorRow = starts[curIdx-1]
+	m.ensureVisibleIn(editorW, m.bodyRows(viewportH))
 	return m
 }
 
 // ScrollWheel scrolls vertically without changing focus.
 func (m Model) ScrollWheel(delta, viewportH int) Model {
-	if len(m.Rows) == 0 {
+	if m.activeRowCount(m.lastWidth) == 0 {
 		return m
 	}
 	m.ScrollY += delta
-	m.clampScroll(m.bodyRows(viewportH))
+	m.clampScrollIn(m.lastWidth, m.bodyRows(viewportH))
 	return m
 }
 
 // ClickRow selects the diff row at localY inside the content area.
 func (m Model) ClickRow(localY, viewportH int) Model {
-	if len(m.Rows) == 0 {
+	return m.ClickRowWithWidth(localY, m.lastWidth, viewportH)
+}
+
+// ClickRowWithWidth selects the diff row at localY, respecting unified/split layout.
+func (m Model) ClickRowWithWidth(localY, editorW, viewportH int) Model {
+	if editorW > 0 {
+		m.lastWidth = editorW
+	}
+	n := m.activeRowCount(editorW)
+	if n == 0 {
 		return m
 	}
 	headerRows := m.headerRowCount()
@@ -434,9 +658,9 @@ func (m Model) ClickRow(localY, viewportH int) Model {
 		return m
 	}
 	idx := m.ScrollY + rel
-	if idx >= 0 && idx < len(m.Rows) {
+	if idx >= 0 && idx < n {
 		m.CursorRow = idx
-		m.ensureVisible(m.bodyRows(viewportH))
+		m.ensureVisibleIn(editorW, m.bodyRows(viewportH))
 	}
 	return m
 }
@@ -458,6 +682,10 @@ func (m Model) bodyRows(viewportH int) int {
 }
 
 func (m *Model) ensureVisible(effH int) {
+	m.ensureVisibleIn(m.lastWidth, effH)
+}
+
+func (m *Model) ensureVisibleIn(editorW, effH int) {
 	if effH <= 0 {
 		return
 	}
@@ -467,11 +695,11 @@ func (m *Model) ensureVisible(effH int) {
 	if m.CursorRow >= m.ScrollY+effH {
 		m.ScrollY = m.CursorRow - effH + 1
 	}
-	m.clampScroll(effH)
+	m.clampScrollIn(editorW, effH)
 }
 
-func (m *Model) clampScroll(effH int) {
-	maxScroll := len(m.Rows) - effH
+func (m *Model) clampScrollIn(editorW, effH int) {
+	maxScroll := m.activeRowCount(editorW) - effH
 	if maxScroll < 0 {
 		maxScroll = 0
 	}
@@ -535,6 +763,14 @@ func (m Model) ViewContent(width, height int, th theme.Theme) string {
 		lines[rowY] = m.renderNotice(m.Cat.T(i18n.KeyDiffTruncated), th.WarningFg, width, th)
 		rowY++
 	}
+
+	if m.EffectiveSplit(width) {
+		return m.renderSplitContent(lines, rowY, width, height, th)
+	}
+	return m.renderUnifiedBody(lines, rowY, width, height, th)
+}
+
+func (m Model) renderUnifiedBody(lines []string, rowY, width, height int, th theme.Theme) string {
 
 	// Compute old/new line number column widths.
 	maxOld, maxNew := 1, 1
@@ -651,6 +887,9 @@ func (m Model) ViewContent(width, height int, th theme.Theme) string {
 
 func (m Model) renderHeader(width int, th theme.Theme) string {
 	title := " " + textenc.SanitizeSingleLine(m.TabName)
+	if m.Spec.IgnoreWhitespace {
+		title += " " + m.Cat.T(i18n.KeyDiffIgnoreWhitespaceTag)
+	}
 	addStr := fmt.Sprintf("+%d", m.Parsed.AddedCount)
 	delStr := fmt.Sprintf("-%d", m.Parsed.DeletedCount)
 	statsPlain := "  " + addStr + " " + delStr + " "

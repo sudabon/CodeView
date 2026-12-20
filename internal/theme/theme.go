@@ -69,6 +69,12 @@ type Theme struct {
 	DiffDeleteFg color.Color
 	DiffHunkBg   color.Color
 	DiffHunkFg   color.Color
+
+	// Merge conflict viewer colors (SPEC §7.4, Design D8)
+	MergeCurrentBg  color.Color
+	MergeCommonBg   color.Color
+	MergeIncomingBg color.Color
+	MergeMarkerBg   color.Color
 }
 
 // IsNoColor reports whether c represents the absence of color.
@@ -139,6 +145,12 @@ func Dark(paintBackground bool) Theme {
 		DiffDeleteFg: lipgloss.Color("#E4676B"),
 		DiffHunkBg:   lipgloss.Color("#252D38"),
 		DiffHunkFg:   lipgloss.Color("#79C0FF"),
+
+		// Merge conflict background colors (VS Code Dark Modern approximation).
+		MergeCurrentBg:  lipgloss.Color("#203A36"),
+		MergeCommonBg:   lipgloss.Color("#333333"),
+		MergeIncomingBg: lipgloss.Color("#21344A"),
+		MergeMarkerBg:   lipgloss.Color("#3B3B45"),
 	}
 
 	if !paintBackground {
@@ -204,6 +216,11 @@ func Light(paintBackground bool) Theme {
 		DiffDeleteFg: lipgloss.Color("#CF222E"),
 		DiffHunkBg:   lipgloss.Color("#DDF4FF"),
 		DiffHunkFg:   lipgloss.Color("#0969DA"),
+
+		MergeCurrentBg:  lipgloss.Color("#DDF3EE"),
+		MergeCommonBg:   lipgloss.Color("#EAEAEA"),
+		MergeIncomingBg: lipgloss.Color("#DDEBFB"),
+		MergeMarkerBg:   lipgloss.Color("#D6DCE5"),
 	}
 
 	if !paintBackground {
@@ -281,6 +298,10 @@ func Plain() Theme {
 		DiffDeleteFg:            no,
 		DiffHunkBg:              no,
 		DiffHunkFg:              no,
+		MergeCurrentBg:          no,
+		MergeCommonBg:           no,
+		MergeIncomingBg:         no,
+		MergeMarkerBg:           no,
 	}
 }
 

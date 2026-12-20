@@ -66,6 +66,13 @@ type SCMKeys struct {
 	OpenDiff      key.Binding
 	PreviewDiff   key.Binding
 	OpenFile      key.Binding
+	Stage         key.Binding
+	Unstage       key.Binding
+	StageAll      key.Binding
+	UnstageAll    key.Binding
+	Discard       key.Binding
+	DiscardAll    key.Binding
+	ToggleView    key.Binding
 	ToggleSection key.Binding
 }
 
@@ -95,8 +102,16 @@ type ViewerKeys struct {
 	CopyRelPath   key.Binding
 }
 
-// DiffKeys are specific to the diff viewer (extended in M3).
-type DiffKeys struct{}
+// DiffKeys are specific to the diff viewer (SPEC §10.2).
+type DiffKeys struct {
+	NextHunk         key.Binding
+	PrevHunk         key.Binding
+	ToggleLayout     key.Binding
+	ToggleFullFile   key.Binding
+	ToggleWhitespace key.Binding
+	Stage            key.Binding
+	Unstage          key.Binding
+}
 
 // DefaultKeyMap constructs the default SPEC §10.2 keybindings with localized descriptions.
 func DefaultKeyMap(cat i18n.Catalog) KeyMap {
@@ -240,9 +255,67 @@ func DefaultKeyMap(cat i18n.Catalog) KeyMap {
 				key.WithKeys("o"),
 				key.WithHelp("o", cat.T(i18n.KeyDescSCMOpenFile)),
 			),
+			Stage: key.NewBinding(
+				key.WithKeys("s", "+"),
+				key.WithHelp("s / +", cat.T(i18n.KeyDescSCMStage)),
+			),
+			Unstage: key.NewBinding(
+				key.WithKeys("u", "-"),
+				key.WithHelp("u / -", cat.T(i18n.KeyDescSCMUnstage)),
+			),
+			StageAll: key.NewBinding(
+				key.WithKeys("S"),
+				key.WithHelp("S", cat.T(i18n.KeyDescSCMStageAll)),
+			),
+			UnstageAll: key.NewBinding(
+				key.WithKeys("U"),
+				key.WithHelp("U", cat.T(i18n.KeyDescSCMUnstageAll)),
+			),
+			Discard: key.NewBinding(
+				key.WithKeys("d"),
+				key.WithHelp("d", cat.T(i18n.KeyDescSCMDiscard)),
+			),
+			DiscardAll: key.NewBinding(
+				key.WithKeys("D"),
+				key.WithHelp("D", cat.T(i18n.KeyDescSCMDiscardAll)),
+			),
+			ToggleView: key.NewBinding(
+				key.WithKeys("t"),
+				key.WithHelp("t", cat.T(i18n.KeyDescSCMToggleView)),
+			),
 			ToggleSection: key.NewBinding(
 				key.WithKeys("h", "l", "left", "right"),
 				key.WithHelp("h / l", cat.T(i18n.KeyDescSCMToggleSection)),
+			),
+		},
+		Diff: DiffKeys{
+			NextHunk: key.NewBinding(
+				key.WithKeys("]"),
+				key.WithHelp("]", cat.T(i18n.KeyDescDiffNextHunk)),
+			),
+			PrevHunk: key.NewBinding(
+				key.WithKeys("["),
+				key.WithHelp("[", cat.T(i18n.KeyDescDiffPrevHunk)),
+			),
+			ToggleLayout: key.NewBinding(
+				key.WithKeys("v"),
+				key.WithHelp("v", cat.T(i18n.KeyDescDiffToggleLayout)),
+			),
+			ToggleFullFile: key.NewBinding(
+				key.WithKeys("f"),
+				key.WithHelp("f", cat.T(i18n.KeyDescDiffToggleFullFile)),
+			),
+			ToggleWhitespace: key.NewBinding(
+				key.WithKeys("i"),
+				key.WithHelp("i", cat.T(i18n.KeyDescDiffToggleWhitespace)),
+			),
+			Stage: key.NewBinding(
+				key.WithKeys("s"),
+				key.WithHelp("s", cat.T(i18n.KeyDescDiffStage)),
+			),
+			Unstage: key.NewBinding(
+				key.WithKeys("u"),
+				key.WithHelp("u", cat.T(i18n.KeyDescDiffUnstage)),
 			),
 		},
 		Viewer: ViewerKeys{
@@ -360,7 +433,16 @@ func (e ExplorerKeys) All() []key.Binding {
 
 func (s SCMKeys) All() []key.Binding {
 	return []key.Binding{
-		s.OpenDiff, s.PreviewDiff, s.OpenFile, s.ToggleSection,
+		s.OpenDiff, s.PreviewDiff, s.OpenFile,
+		s.Stage, s.Unstage, s.StageAll, s.UnstageAll,
+		s.Discard, s.DiscardAll, s.ToggleView, s.ToggleSection,
+	}
+}
+
+func (d DiffKeys) All() []key.Binding {
+	return []key.Binding{
+		d.NextHunk, d.PrevHunk, d.ToggleLayout, d.ToggleFullFile,
+		d.ToggleWhitespace, d.Stage, d.Unstage,
 	}
 }
 

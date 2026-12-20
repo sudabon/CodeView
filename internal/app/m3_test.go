@@ -20,6 +20,7 @@ import (
 	"github.com/sudabon/codeview/internal/git"
 	"github.com/sudabon/codeview/internal/highlight"
 	"github.com/sudabon/codeview/internal/opener"
+	"github.com/sudabon/codeview/internal/overlay"
 	"github.com/sudabon/codeview/internal/sidebar/activitybar"
 	"github.com/sudabon/codeview/internal/statusbar"
 	"github.com/sudabon/codeview/internal/watch"
@@ -63,7 +64,8 @@ func (h *harness) execAll(cmd tea.Cmd) {
 			h.execAll(sub)
 		}
 	case fstree.DirLoadedMsg, viewer.FileLoadedMsg, highlight.DoneMsg, ToastMsg,
-		RepoDetectedMsg, git.StatusMsg, git.IgnoredMsg, git.DiffMsg, FileStatMsg:
+		RepoDetectedMsg, git.StatusMsg, git.IgnoredMsg, git.DiffMsg, git.OpDoneMsg,
+		overlay.ConfirmResultMsg, FileStatMsg:
 		next := h.send(v)
 		h.execAll(next)
 	}

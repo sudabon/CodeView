@@ -1,8 +1,8 @@
- E  ソース管理            R | new.go (Index) R × │ model.go (Working Tree) M ×                      
+ E  ソース管理          T R | new.go (Index) R × │ model.go (Working Tree) M ×                      
     * main                  | internal › app › model.go                                             
-|G  v ステージされている  1 | model.go (Working Tree)                                         +1 -1 
+|G  v ステージされて  1 (-) | model.go (Working Tree)                                         +1 -1 
  3     new.go ← old.go  i R |   1   1   package app                                                 
-    v 変更                2 |   2   2                                                               
+    v 変更  2 (+) (discard) |   2   2                                                               
        model.go  internal M |   3   3   func Hello() string {                                       
        notes.md           U |   4     -     return "old"                                            
                             |       4 +     return "new"                                            

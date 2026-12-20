@@ -203,6 +203,10 @@ type Model struct {
 	HighlightKey highlight.Key
 	Highlighted  [][]highlight.Segment
 
+	// Merge conflict state (SPEC §7.4, Design D8)
+	IsConflict bool
+	Conflicts  ConflictAnalysis
+
 	// Navigation & display state (preserved per tab)
 	CursorLine int // 0-based logical line
 	ScrollY    int // 0-based top logical line
@@ -272,6 +276,11 @@ func (m Model) ApplyLoaded(msg FileLoadedMsg) (Model, bool) {
 	m.Highlighted = nil
 	m.HighlightKey = highlight.Key{}
 	m.Language = highlight.PlainTextLanguage
+	if m.IsConflict && m.Kind == KindText {
+		m.Conflicts = DetectConflicts(m.Lines)
+	} else {
+		m.Conflicts = ConflictAnalysis{}
+	}
 
 	if !sameFile {
 		m.CursorLine = 0
@@ -317,6 +326,47 @@ func (m *Model) SetHighlight(key highlight.Key, res highlight.Result) {
 		m.Language = highlight.PlainTextLanguage
 	}
 	m.Highlighted = res.Lines
+}
+
+// SetConflict updates whether this document is in a git merge conflict state
+// and recomputes conflict regions when true (SPEC §7.4).
+func (m *Model) SetConflict(isConflict bool) {
+	m.IsConflict = isConflict
+	if isConflict && m.Kind == KindText {
+		m.Conflicts = DetectConflicts(m.Lines)
+	} else {
+		m.Conflicts = ConflictAnalysis{}
+	}
+}
+
+// NextConflict jumps to the start line ("<<<<<<<") of the next conflict block (SPEC §7.4).
+func (m Model) NextConflict(viewportW, viewportH int) Model {
+	if !m.IsConflict || len(m.Conflicts.Blocks) == 0 {
+		return m
+	}
+	for _, b := range m.Conflicts.Blocks {
+		if b.StartLine > m.CursorLine {
+			m.CursorLine = b.StartLine
+			m.ensureVisibleIn(viewportW, viewportH)
+			return m
+		}
+	}
+	return m
+}
+
+// PrevConflict jumps to the start line ("<<<<<<<") of the previous conflict block (SPEC §7.4).
+func (m Model) PrevConflict(viewportW, viewportH int) Model {
+	if !m.IsConflict || len(m.Conflicts.Blocks) == 0 {
+		return m
+	}
+	for i := len(m.Conflicts.Blocks) - 1; i >= 0; i-- {
+		if m.Conflicts.Blocks[i].StartLine < m.CursorLine {
+			m.CursorLine = m.Conflicts.Blocks[i].StartLine
+			m.ensureVisibleIn(viewportW, viewportH)
+			return m
+		}
+	}
+	return m
 }
 
 // LanguageName returns the detected syntax language or "Plain Text".
@@ -549,6 +599,16 @@ func (m Model) HandleKeyWithWidth(key string, viewportW, viewportH int) Model {
 
 	case "w":
 		m = m.ToggleWrap(viewportW, viewportH)
+
+	case "]":
+		if m.IsConflict {
+			m = m.NextConflict(viewportW, viewportH)
+		}
+
+	case "[":
+		if m.IsConflict {
+			m = m.PrevConflict(viewportW, viewportH)
+		}
 	}
 
 	return m
@@ -934,15 +994,31 @@ func (m Model) ViewContent(width, height int, th theme.Theme) string {
 		return th.Render(textenc.FitWidth(rawGutter, min(gutterW, width)), numFg, rowBg, false)
 	}
 
+	rowBgForLine := func(lineIdx int, isCursor bool) color.Color {
+		if m.IsConflict && lineIdx >= 0 && lineIdx < len(m.Conflicts.LineKinds) {
+			switch m.Conflicts.LineKinds[lineIdx] {
+			case ConflictMarker:
+				return th.MergeMarkerBg
+			case ConflictCurrent:
+				return th.MergeCurrentBg
+			case ConflictCommon:
+				return th.MergeCommonBg
+			case ConflictIncoming:
+				return th.MergeIncomingBg
+			}
+		}
+		if isCursor {
+			return th.CursorLineBg
+		}
+		return th.EditorBg
+	}
+
 	if m.Wrap && bodyW > 0 {
 		wt := m.getWrapTable(bodyW)
 		screenY := rowOffset
 		for lineIdx := m.ScrollY; lineIdx < len(m.Lines) && screenY < height; lineIdx++ {
 			isCursor := lineIdx == m.CursorLine
-			rowBg := th.EditorBg
-			if isCursor {
-				rowBg = th.CursorLineBg
-			}
+			rowBg := rowBgForLine(lineIdx, isCursor)
 			var segs []highlight.Segment
 			if lineIdx < len(m.Highlighted) {
 				segs = m.Highlighted[lineIdx]
@@ -970,10 +1046,7 @@ func (m Model) ViewContent(width, height int, th theme.Theme) string {
 			break
 		}
 		isCursor := lineIdx == m.CursorLine
-		rowBg := th.EditorBg
-		if isCursor {
-			rowBg = th.CursorLineBg
-		}
+		rowBg := rowBgForLine(lineIdx, isCursor)
 		gutterStr := renderGutter(lineIdx, true, isCursor, rowBg)
 		var segs []highlight.Segment
 		if lineIdx < len(m.Highlighted) {
