@@ -58,4 +58,4 @@
 - [x] 8.1 別タブで Claude Code などにファイルを編集させ、1秒以内にツリーの装飾とソース管理の一覧が更新されることを Ghostty / Tabghostty / Rex で手動確認する
 - [x] 8.2 同じ変更について、差分ビューアの内容（ハンク、行番号、追加・削除行）が VS Code の差分表示と一致することを手動確認する
 - [x] 8.3 ポーリングなしでアイドル時の CPU 使用率がほぼ0%であることを `top` で確認する
-- [ ] 8.4 `openspec validate add-git-status-diff-watch --strict` と `go test ./...`、`go vet ./...`、`staticcheck ./...` が macOS と Ubuntu の CI で通ることを確認する
+- [x] 8.4 `openspec validate add-git-status-diff-watch --strict` と `go test ./...`、`go vet ./...`、`staticcheck ./...` が macOS と Ubuntu の CI で通ることを確認する
