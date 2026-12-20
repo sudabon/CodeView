@@ -43,4 +43,4 @@
 
 - [x] 7.1 SPEC §21 の結合テスト（`t.TempDir()` の実リポジトリで、ステージ済み＋変更、名前変更、競合、未追跡、最初のコミット前、`index.lock` 残存の各状態を再現し、ステータス取得と stage / unstage / 破棄（バックアップ作成、ゴミ箱はモック）を検証）がすべて通ることを確認する
 - [x] 7.2 追跡ファイルを破棄してバックアップから、未追跡ファイルを破棄して OS のゴミ箱から、それぞれ復元できることを macOS と Linux で手動確認する
-- [ ] 7.3 `openspec validate add-git-write-operations --strict` と `go test ./...`、`go vet ./...`、`staticcheck ./...` が macOS と Ubuntu の CI で通ることを確認する
+- [x] 7.3 `openspec validate add-git-write-operations --strict` と `go test ./...`、`go vet ./...`、`staticcheck ./...` が macOS と Ubuntu の CI で通ることを確認する
