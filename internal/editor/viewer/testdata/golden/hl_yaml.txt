@@ -1,0 +1,5 @@
+ 1  # Sample YAML                                           
+ 2  editor:                                                 
+ 3    tab_size: 4                                           
+ 4    wrap: false                                           
+ 5    theme: "github-dark"                                  

@@ -1,0 +1,24 @@
+ エクスプローラー   - R | huge.log ×                                            
+ v PROJECT              | huge.log                                              
+ > cmd                  | 先頭のみ表示しています                                
+ > internal             | 1  first log line                                     
+   app.bin              | 2  second log line                                    
+   logo.png             |                                                       
+   README.md            |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                                 Ln 1/2  Tab:4  UTF-8  LF  Plain Text  ?:ヘルプ 

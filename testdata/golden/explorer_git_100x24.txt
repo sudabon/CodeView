@@ -1,0 +1,24 @@
+|E  エクスプローラー    - R |                                                                       
+    v REPO                  |                                                                       
+ G  > dist                  | ファイルを選択してください                                            
+ 3  v internal            * |                                                                       
+      v app               * |                                                                       
+          model.go        M |                                                                       
+      > git               * |                                                                       
+      .gitignore            |                                                                       
+      debug.log             |                                                                       
+      notes.md            U |                                                                       
+      README.md             |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+ main                                                                                      ?:ヘルプ 

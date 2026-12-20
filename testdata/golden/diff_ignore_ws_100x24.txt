@@ -1,0 +1,24 @@
+ E  ソース管理          T R | alpha.go (Working Tree) M × │ indent.go (Working Tree) M ×            
+    * main                  | indent.go                                                             
+|G  v 変更  2 (+) (discard) | indent.go (Working Tree) [空白無視]                             +0 -0 
+ 2     alpha.go           M |  差分はありません                                                     
+       indent.go          M |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+ main                                                                                      ?:ヘルプ 

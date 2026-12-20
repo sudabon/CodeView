@@ -1,0 +1,24 @@
+ エクスプローラー   - R | secret.txt ×                                          
+ v PROJECT              | secret.txt                                            
+ > cmd                  | ファイルを読み込めません: permission denied           
+ > internal             |                                                       
+   app.bin              |                                                       
+   logo.png             |                                                       
+   README.md            |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+          ファイルの読み込みに失敗しました: permission denied          ?:ヘルプ 

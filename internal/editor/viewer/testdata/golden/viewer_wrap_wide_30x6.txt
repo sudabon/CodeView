@@ -1,0 +1,6 @@
+ 1  short line                
+ 2  これは全角文字を含むとても
+    長い行のテストですABCDE123
+    45日本語折り返し          
+ 3  third line after wrap     
+                              

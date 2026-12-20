@@ -1,0 +1,24 @@
+ エクスプローラー   - R | app.bin ×                                             
+ v PROJECT              | app.bin                                               
+ > cmd                  | バイナリファイルのため表示できません(8 B)             
+ > internal             |                                                       
+   app.bin              |                                                       
+   logo.png             |                                                       
+   README.md            |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                                                                       ?:ヘルプ 

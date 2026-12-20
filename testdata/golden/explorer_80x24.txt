@@ -1,0 +1,24 @@
+ エクスプローラー   - R |                                                       
+ v PROJECT              |                                                       
+ v cmd/codeview         | ファイルを選択してください                            
+     main.go            |                                                       
+ > internal             |                                                       
+   app.bin              |                                                       
+   logo.png             |                                                       
+   README.md            |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                                                                       ?:ヘルプ 

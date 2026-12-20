@@ -1,0 +1,24 @@
+|E  エクスプローラー         - R | README.md ×                                                                          
+    v PROJECT                    | README.md                                                                            
+ G  > cmd                        | 1  # CodeView                                                                        
+    > internal                   | 2  │   Sample␛[2J text                                                               
+      app.bin                    | 3  日本語テスト                                                                      
+      logo.png                   |                                                                                      
+      README.md                  |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                                 |                                                                                      
+                           再読み込みしました                            Ln 1/3  Tab:4  UTF-8  CRLF  markdown  ?:ヘルプ 

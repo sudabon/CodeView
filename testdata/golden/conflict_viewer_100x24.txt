@@ -1,0 +1,24 @@
+ E  ソース管理          T R | service.go ! ×                                                        
+    * main                  | service.go                                                            
+|G  v マージの変更        1 |  1  package svc                                                       
+ 1     service.go         ! |  2                                                                    
+                            |  3  func Mode() string {                                              
+                            |  4  <<<<<<< HEAD                                                      
+                            |  5  │   return "main"                                                 
+                            |  6  }                                                                 
+                            |  7                                                                    
+                            |  8  func Value() int {                                                
+                            |  9  │   return 1                                                      
+                            | 10  =======                                                           
+                            | 11  │   return "feature"                                              
+                            | 12  }                                                                 
+                            | 13                                                                    
+                            | 14  func Value() int {                                                
+                            | 15  │   return 2                                                      
+                            | 16  >>>>>>> feature                                                   
+                            | 17  }                                                                 
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+ main                                                       Ln 1/17  Tab:4  UTF-8  LF  Go  ?:ヘルプ 

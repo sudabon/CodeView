@@ -1,0 +1,24 @@
+ README.md ×                                                
+ README.md                                                  
+ 1  # CodeView                                              
+ 2  │   Sample␛[2J text                                     
+ 3  日本語テスト                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+             Ln 1/3  Tab:4  UTF-8  CRLF  markdown  ?:ヘルプ 
