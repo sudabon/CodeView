@@ -1,0 +1,24 @@
+ エクスプローラー   - R | README.md ×                                           
+ v PROJECT              | README.md                                             
+ > cmd                  |# CodeView                                             
+ > internal             |│   Sample␛[2J text                                    
+   app.bin              |日本語テスト                                           
+   logo.png             |                                                       
+   README.md            |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                                 Ln 1/3  Tab:4  UTF-8  CRLF  markdown  ?:ヘルプ 

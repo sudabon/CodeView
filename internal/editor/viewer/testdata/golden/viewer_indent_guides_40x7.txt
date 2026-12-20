@@ -1,0 +1,7 @@
+ 1  func main() {                       
+ 2  │   if true {                       
+ 3  │   │   println("8 spaces")         
+ 4  │   │   println("2 tabs")           
+ 5                                      
+ 6  │   }                               
+ 7  }                                   

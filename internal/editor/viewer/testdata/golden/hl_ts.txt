@@ -1,0 +1,5 @@
+ 1  interface User {                                        
+ 2  │   id: number;                                         
+ 3  │   name: string;                                       
+ 4  }                                                       
+ 5  export const greet = (u: User): string => `Hi ${u.name}`

@@ -1,0 +1,7 @@
+ 1  package main                                            
+ 2  /* block comment                                        
+ 3     second line */                                       
+ 4  func main() {                                           
+ 5  │   msg := "hello"                                      
+ 6  │   println(msg)                                        
+ 7  }                                                       

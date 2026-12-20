@@ -1,0 +1,24 @@
+ エクスプローラー   - R |‹  app.bin × │ logo.png × │ extra_settings_file.go ×   
+ v PROJECT              | extra_settings_file.go                                
+ > cmd                  | 1  package extra                                      
+ > internal             |                                                       
+   app.bin              |                                                       
+   logo.png             |                                                       
+   README.md            |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                        |                                                       
+                                         Ln 1/1  Tab:4  UTF-8  LF  Go  ?:ヘルプ 

@@ -1,0 +1,24 @@
+|E  エクスプローラー    - R | model.go M ×                                                          
+    v INTERNAL              | internal › app › model.go                                             
+ G  > app                 * | 1  package app                                                        
+ 3  > git                 * | 2                                                                     
+                            | 3  func Hello() string {                                              
+                            | 4  │   return "new"                                                   
+                            | 5  }                                                                  
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+ main                                                        Ln 1/5  Tab:4  UTF-8  LF  Go  ?:ヘルプ 

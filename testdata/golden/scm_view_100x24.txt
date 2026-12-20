@@ -1,0 +1,24 @@
+ E  ソース管理            R |                                                                       
+    * main                  |                                                                       
+|G  v ステージされている  1 | ファイルを選択してください                                            
+ 3     new.go ← old.go  i R |                                                                       
+    v 変更                2 |                                                                       
+       model.go  internal M |                                                                       
+       notes.md           U |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+                            |                                                                       
+ main                                                                                      ?:ヘルプ 
