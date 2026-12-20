@@ -11,12 +11,33 @@ VS Code の「エクスプローラー」と「ソース管理」をターミナ
 - **ファイル監視**: FSEvents (macOS) / inotify (Linux) / ポーリングによる自動反映
 - **テーマと表示言語**: Dark / Light / Auto（端末背景色の自動判定）、日本語 / 英語
 
+## 動作要件
+
+- **Go**: 1.26 以上（ソースからビルド・インストールする場合）
+- **macOS**: FSEvents 監視で cgo を使用するため Xcode Command Line Tools（`clang`）が必要
+- **Linux**: `CGO_ENABLED=0` でビルド可能
+- **git**: 2.23 以上（2.30 以上推奨）
+
 ## インストール
 
-### `go install`（Go 1.25 以上）
+### `go install`
+
+リモートからインストールする場合:
 
 ```bash
 go install github.com/sudabon/codeview/cmd/codeview@latest
+```
+
+クローンしたリポジトリからローカルインストールする場合:
+
+```bash
+go install ./cmd/codeview
+```
+
+バイナリは `$(go env GOPATH)/bin/codeview`（通常 `~/go/bin/codeview`）へ配置されます。`PATH` に含まれていない場合はシェル設定（例: `~/.zshrc`）に以下を追加してください。
+
+```bash
+export PATH="$(go env GOPATH)/bin:$PATH"
 ```
 
 ### リリースバイナリ
@@ -26,6 +47,37 @@ go install github.com/sudabon/codeview/cmd/codeview@latest
 ```bash
 tar -xzf codeview_<version>_<os>_<arch>.tar.gz
 mv codeview /usr/local/bin/
+```
+
+## ビルド方法
+
+リポジトリのルートで以下を実行します。
+
+```bash
+go build -o codeview ./cmd/codeview
+```
+
+`--version` にバージョン・コミット SHA・ビルド日時を埋め込んでビルドする場合:
+
+```bash
+go build \
+  -ldflags "-s -w -X main.version=v1.0.0 -X main.commit=$(git rev-parse --short HEAD) -X main.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  -o codeview \
+  ./cmd/codeview
+```
+
+Linux 向けにクロスビルドする場合:
+
+```bash
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o codeview-linux-amd64 ./cmd/codeview
+```
+
+GoReleaser で全 4 ターゲット（`darwin/arm64`, `darwin/amd64`, `linux/amd64`, `linux/arm64`）を一括スナップショットビルドする場合（成果物は `dist/` に出力されます）:
+
+```bash
+goreleaser release --snapshot --clean
+# goreleaser が未インストールの場合:
+go run github.com/goreleaser/goreleaser/v2@latest release --snapshot --clean
 ```
 
 ## 使い方
