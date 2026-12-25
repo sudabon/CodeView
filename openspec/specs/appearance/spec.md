@@ -13,11 +13,15 @@ Dark 配色は VS Code の Dark Modern を近似し、エディタ背景 `#1F1F1
 - **THEN** エディタ領域の背景は `#1F1F1F`、サイドバーの背景は `#181818` で描画される
 
 ### Requirement: 背景の塗り
-`ui.paint_background = true`（既定）の場合は各領域の背景色を塗らなければならない（SHALL）。`false` の場合は背景色を塗らず、端末の背景色をそのまま見せなければならない（SHALL）。
+`ui.paint_background = true`（既定）の場合は各領域の背景色を塗らなければならない（SHALL）。`false` の場合は背景色を塗らず、端末の背景色をそのまま見せなければならない（SHALL）。マウスで選択した文字列の強調は、背景色を塗る場合は専用の背景色（Dark `#264F78`、Light `#ADD6FF`）で、塗らない場合と色を使えない端末では反転表示で描かなければならない（SHALL）。
 
 #### Scenario: 透過背景の端末
 - **WHEN** `ui.paint_background = false` で起動する
 - **THEN** どの領域にも背景色が出力されず、端末の背景がそのまま見える
+
+#### Scenario: 透過背景での文字の選択
+- **WHEN** `ui.paint_background = false` で起動し、本文をドラッグして選択する
+- **THEN** 選択した文字列が反転表示になり、背景色は出力されない
 
 ### Requirement: 色数の劣化
 端末が truecolor に対応していない場合は、配色を端末の色数（256色など）に自動で近似しなければならない（SHALL）。
