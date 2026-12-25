@@ -415,13 +415,13 @@ func TestMouseHitTestingWheelBorderDragAndHover(t *testing.T) {
 	h.send(tea.MouseClickMsg{X: r.ActivityBar.X + 1, Y: activitybar.RowExplorer, Button: tea.MouseLeft})
 	r = h.m.CurrentRects()
 	// Row index 3 (localY = 5) is b.go ([cmd, internal, a.go, b.go, c.go])
-	cmd1 := h.send(tea.MouseClickMsg{X: r.Sidebar.X + 4, Y: 5, Button: tea.MouseLeft})
+	cmd1 := h.click(r.Sidebar.X+4, 5)
 	h.execImmediate(cmd1)
 	if h.m.ActiveViewer().Path != filepath.Join(root, "b.go") || h.m.Focus != FocusSidebar {
 		t.Fatalf("single click b.go: path=%q focus=%v", h.m.ActiveViewer().Path, h.m.Focus)
 	}
 	now = now.Add(100 * time.Millisecond)
-	cmd2 := h.send(tea.MouseClickMsg{X: r.Sidebar.X + 4, Y: 5, Button: tea.MouseLeft})
+	cmd2 := h.click(r.Sidebar.X+4, 5)
 	h.execImmediate(cmd2)
 	if h.m.ActiveViewer().Path != filepath.Join(root, "b.go") || h.m.Focus != FocusEditor {
 		t.Fatalf("double click b.go: path=%q focus=%v, want FocusEditor", h.m.ActiveViewer().Path, h.m.Focus)

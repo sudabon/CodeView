@@ -292,3 +292,106 @@ func TestSelectionBackgroundFollowsTheme(t *testing.T) {
 		})
 	}
 }
+
+func (h *harness) click(x, y int) tea.Cmd {
+	h.t.Helper()
+	if cmd := h.send(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}); cmd != nil {
+		h.t.Errorf("pressing the button at (%d, %d) already did something", x, y)
+	}
+	return h.send(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+}
+
+func TestSidebarDragCopiesWithoutOpening(t *testing.T) {
+	h := newSelectHarness(t, 120, 20, nil)
+	sb := h.m.CurrentRects().Sidebar
+	rows := h.m.Explorer.Tree.Visible
+	want := rows[0].Label + "\n" + rows[1].Label
+	n, tab, before := len(rows), h.m.Tabs.Active().Path, h.body()
+
+	h.drag(sb.X, sb.Y+2, sb.X+sb.W-1, sb.Y+3)
+	if h.copied != want {
+		t.Errorf("copied = %q, want %q", h.copied, want)
+	}
+	if got := h.highlighted(); got != strings.ReplaceAll(want, "\n", "|") {
+		t.Errorf("highlight = %q", got)
+	}
+	if h.body() != before || len(h.m.Explorer.Tree.Visible) != n || h.m.Tabs.Active().Path != tab || rows[0].Node.Expanded {
+		t.Error("dragging over the tree must not open or fold anything")
+	}
+	h.drag(sb.X, sb.Y+4, h.m.CurrentRects().Content.X+20, sb.Y+4)
+	if h.copied != rows[2].Label {
+		t.Errorf("dragging into the editor: copied = %q, want %q", h.copied, rows[2].Label)
+	}
+}
+
+func TestSidebarClickActsOnRelease(t *testing.T) {
+	h := newSelectHarness(t, 120, 20, nil)
+	sb := h.m.CurrentRects().Sidebar
+	x, y := sb.X+6, sb.Y+5 // b.go
+	if cmd := h.mouseDown(x, y); cmd != nil {
+		t.Error("pressing the button should not open the file yet")
+	}
+	h.mouseDrag(x, y) // jitter within the cell
+	h.execImmediate(h.mouseUp(x, y))
+	if got := h.m.ActiveViewer().Path; got != filepath.Join(h.root, "b.go") {
+		t.Errorf("active file = %q, want b.go", got)
+	}
+	if h.copies != 0 {
+		t.Errorf("a click copied %q", h.copied)
+	}
+}
+
+func TestSidebarButtonIgnoresDrag(t *testing.T) {
+	h := newSelectHarness(t, 120, 20, nil)
+	sb := h.m.CurrentRects().Sidebar
+	// The last cells of the title row are the reload button.
+	h.mouseDown(sb.X+sb.W-2, sb.Y)
+	h.mouseDrag(sb.X+2, sb.Y+4)
+	if cmd := h.mouseUp(sb.X+2, sb.Y+4); cmd != nil || h.copies != 0 || h.highlighted() != "" {
+		t.Errorf("moving off a button should cancel it: cmd=%v copies=%d highlight=%q", cmd != nil, h.copies, h.highlighted())
+	}
+	if cmd := h.click(sb.X+sb.W-2, sb.Y); cmd == nil {
+		t.Error("clicking the reload button should still reload")
+	}
+}
+
+func TestReleaseWithoutPressDoesNothing(t *testing.T) {
+	h := newSelectHarness(t, 120, 20, nil)
+	sb := h.m.CurrentRects().Sidebar
+	h.press("?")
+	h.mouseDown(sb.X+6, sb.Y+5)
+	h.press("esc")
+	if cmd := h.mouseUp(sb.X+6, sb.Y+5); cmd != nil {
+		t.Error("the press went to the help screen, so its release must not open a file")
+	}
+}
+
+func TestSidebarSelectionDroppedWhenRowsShift(t *testing.T) {
+	h := newSelectHarness(t, 120, 20, nil)
+	sb := h.m.CurrentRects().Sidebar
+	h.drag(sb.X, sb.Y+4, sb.X+sb.W-1, sb.Y+5)
+	if h.copied != "a.go\nb.go" {
+		t.Fatalf("copied = %q", h.copied)
+	}
+	h.send(h.m.Explorer.Tree.LoadRootCmd()())
+	if h.highlighted() != "a.go|b.go" {
+		t.Errorf("an unchanged tree should keep the selection, highlight = %q", h.highlighted())
+	}
+	if err := os.WriteFile(filepath.Join(h.root, "Aaa.go"), []byte("package a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.send(h.m.Explorer.Tree.LoadRootCmd()())
+	if h.highlighted() != "" {
+		t.Errorf("rows moved, highlight = %q", h.highlighted())
+	}
+}
+
+func TestSidebarSelectionDroppedWhenViewChanges(t *testing.T) {
+	h := newSelectHarness(t, 120, 20, nil)
+	sb := h.m.CurrentRects().Sidebar
+	h.drag(sb.X, sb.Y+4, sb.X+sb.W-1, sb.Y+4)
+	h.press("2")
+	if h.highlighted() != "" || h.m.sel.active {
+		t.Errorf("another view is shown, highlight = %q", h.highlighted())
+	}
+}

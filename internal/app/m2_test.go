@@ -74,7 +74,7 @@ func TestM2ExplorerToTabsOperationsAndStatePreservation(t *testing.T) {
 
 	// Move to beta.ts (index 3) and click -> replaces preview tab in place!
 	r := h.m.CurrentRects()
-	h.execImmediate(h.send(tea.MouseClickMsg{X: r.Sidebar.X + 4, Y: 5, Button: tea.MouseLeft}))
+	h.execImmediate(h.click(r.Sidebar.X+4, 5))
 	if h.m.Tabs.Len() != 1 || !h.m.Tabs.Active().Preview || h.m.Tabs.Active().Path != filepath.Join(root, "beta.ts") {
 		t.Fatalf("Single click should replace preview tab with beta.ts: len=%d path=%q", h.m.Tabs.Len(), h.m.Tabs.Active().Path)
 	}

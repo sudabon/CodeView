@@ -774,15 +774,20 @@ func (m *Model) clampScroll(viewportH int) {
 
 // FormatBranchLine formats the branch name and optional ahead/behind indicator (SPEC §7.1).
 func FormatBranchLine(b git.BranchInfo, icons theme.IconSet) string {
+	lead, text := branchParts(b, icons)
+	return lead + text
+}
+
+// branchParts splits the branch line into its icon and its text.
+func branchParts(b git.BranchInfo, icons theme.IconSet) (lead, text string) {
 	name := b.DisplayName()
 	if name == "" {
-		return ""
+		return "", ""
+	}
+	if icons.Branch != "" {
+		lead = icons.Branch + " "
 	}
 	var out strings.Builder
-	if icons.Branch != "" {
-		out.WriteString(icons.Branch)
-		out.WriteByte(' ')
-	}
 	out.WriteString(name)
 	if b.HasUpstream {
 		aheadSym, behindSym := "+", "-"
@@ -791,7 +796,7 @@ func FormatBranchLine(b git.BranchInfo, icons theme.IconSet) string {
 		}
 		fmt.Fprintf(&out, "  %s%d %s%d", aheadSym, b.Ahead, behindSym, b.Behind)
 	}
-	return out.String()
+	return lead, out.String()
 }
 
 // View renders the Source Control sidebar into width x height cells.
@@ -866,6 +871,78 @@ func (m Model) renderHeader(width int, th theme.Theme, icons theme.IconSet) stri
 	return th.Render(left+actions, th.Fg, th.SidebarBg, true)
 }
 
+// sectionParts splits a section header into its fold marker and its title.
+func (m Model) sectionParts(row Row, icons theme.IconSet) (lead, title string) {
+	chev := icons.ChevronOpen
+	if m.Collapsed[row.Section] {
+		chev = icons.ChevronShut
+	}
+	return " " + chev + " ", row.Title
+}
+
+// sectionTail returns the item count and the buttons at the right edge of a
+// section header, or two empty strings when they do not fit.
+func sectionTail(row Row, width int) (count, actions string) {
+	count = " " + strconv.Itoa(row.Count)
+	actions, _ = sectionHeaderActionHits(row.Section, width)
+	if actions == "" {
+		count += " "
+	}
+	if textenc.Width(count)+textenc.Width(actions) >= width {
+		return "", ""
+	}
+	return count, actions
+}
+
+// folderParts splits a folder row into its decoration and its name.
+func (m Model) folderParts(row Row, icons theme.IconSet) (lead, label string) {
+	chev, folderIcon := icons.ChevronOpen, icons.FolderOpen
+	if m.CollapsedFolders[FolderCollapseKey(row.Section, row.FolderPath)] {
+		chev, folderIcon = icons.ChevronShut, icons.FolderShut
+	}
+	lead = strings.Repeat("  ", row.Depth+1) + chev + " "
+	if folderIcon != "" {
+		lead += folderIcon + " "
+	}
+	return lead, textenc.SanitizeSingleLine(row.FolderLabel)
+}
+
+// itemParts holds the pieces of a file row, left to right.
+type itemParts struct {
+	prefix string
+	name   string
+	dir    string // with its leading gap; "" when hidden for lack of room
+	badge  string // "" when the row is too narrow for it
+}
+
+func (m Model) itemParts(row Row, width int) itemParts {
+	it := row.Item
+	p := itemParts{
+		prefix: "    ",
+		name:   textenc.SanitizeSingleLine(path.Base(it.NFCPath)),
+		badge:  " " + it.Status.Letter() + " ",
+	}
+	if m.ViewMode == ViewModeTree {
+		p.prefix = strings.Repeat("  ", row.Depth+2)
+	}
+	if it.Status == git.StatusRenamed && it.NFCOldPath != "" {
+		p.name += " ← " + textenc.SanitizeSingleLine(path.Base(it.NFCOldPath))
+	}
+	if it.IsDirEntry {
+		p.name += "/"
+	}
+	avail := width - textenc.Width(p.badge)
+	if avail <= 0 {
+		p.badge = ""
+		return p
+	}
+	if d := path.Dir(it.NFCPath); m.ViewMode != ViewModeTree && d != "." && d != "/" &&
+		textenc.Width(p.prefix)+textenc.Width(p.name)+2 < avail {
+		p.dir = "  " + textenc.SanitizeSingleLine(d)
+	}
+	return p
+}
+
 func (m Model) renderRow(idx int, row Row, width int, focused, hoverEnabled bool, th theme.Theme, icons theme.IconSet) string {
 	bg := th.SidebarBg
 	selected := idx == m.Cursor
@@ -880,92 +957,35 @@ func (m Model) renderRow(idx int, row Row, width int, focused, hoverEnabled bool
 	}
 
 	if row.Kind == RowSectionHeader {
-		chev := icons.ChevronOpen
-		if m.Collapsed[row.Section] {
-			chev = icons.ChevronShut
-		}
 		fg := th.Fg
 		if selected && focused {
 			fg = th.ListActiveSelectionFg
 		}
-		titleText := " " + chev + " " + row.Title
-		countStr := " " + strconv.Itoa(row.Count)
-		actionRight, _ := sectionHeaderActionHits(row.Section, width)
-		if actionRight == "" {
-			right := countStr + " "
-			rightW := textenc.Width(right)
-			if rightW >= width {
-				return th.Render(textenc.FitWidth(titleText, width), fg, bg, true)
-			}
-			left := textenc.FitWidth(titleText, width-rightW)
-			return th.Render(left+right, fg, bg, true)
+		lead, title := m.sectionParts(row, icons)
+		count, actions := sectionTail(row, width)
+		left := textenc.FitWidth(lead+title, width-textenc.Width(count)-textenc.Width(actions))
+		if actions == "" {
+			return th.Render(left+count, fg, bg, true)
 		}
-		rightW := textenc.Width(countStr) + textenc.Width(actionRight)
-		if rightW >= width {
-			return th.Render(textenc.FitWidth(titleText, width), fg, bg, true)
-		}
-		left := textenc.FitWidth(titleText, width-rightW)
-		return th.Render(left+countStr, fg, bg, true) + th.Render(actionRight, th.MutedFg, bg, false)
+		return th.Render(left+count, fg, bg, true) + th.Render(actions, th.MutedFg, bg, false)
 	}
 
 	if row.Kind == RowFolder {
-		fk := FolderCollapseKey(row.Section, row.FolderPath)
-		chev := icons.ChevronOpen
-		folderIcon := icons.FolderOpen
-		if m.CollapsedFolders[fk] {
-			chev = icons.ChevronShut
-			folderIcon = icons.FolderShut
-		}
 		fg := th.Fg
 		if selected && focused {
 			fg = th.ListActiveSelectionFg
 		}
-		indent := strings.Repeat("  ", row.Depth+1)
-		var label strings.Builder
-		label.WriteString(indent)
-		label.WriteString(chev)
-		label.WriteByte(' ')
-		if folderIcon != "" {
-			label.WriteString(folderIcon)
-			label.WriteByte(' ')
-		}
-		label.WriteString(textenc.SanitizeSingleLine(row.FolderLabel))
-		return th.Render(textenc.FitWidth(label.String(), width), fg, bg, false)
+		lead, label := m.folderParts(row, icons)
+		return th.Render(textenc.FitWidth(lead+label, width), fg, bg, false)
 	}
 
 	// RowItem
-	it := row.Item
-	base := path.Base(it.NFCPath)
-	dir := ""
-	if m.ViewMode != ViewModeTree {
-		d := path.Dir(it.NFCPath)
-		if d != "." && d != "/" {
-			dir = d
-		}
+	p := m.itemParts(row, width)
+	if p.badge == "" {
+		return th.Render(textenc.FitWidth(p.prefix+p.name, width), th.Fg, bg, false)
 	}
-	nameLabel := textenc.SanitizeSingleLine(base)
-	if it.Status == git.StatusRenamed && it.NFCOldPath != "" {
-		oldBase := textenc.SanitizeSingleLine(path.Base(it.NFCOldPath))
-		nameLabel = nameLabel + " ← " + oldBase
-	}
-	if it.IsDirEntry {
-		nameLabel += "/"
-	}
-
-	letter := it.Status.Letter()
-	badge := " " + letter + " "
-	badgeW := textenc.Width(badge)
-	badgeFg := th.GitColor(letter)
-
-	prefix := "    "
-	if m.ViewMode == ViewModeTree {
-		prefix = strings.Repeat("  ", row.Depth+2)
-	}
-
-	avail := width - badgeW
-	if avail <= 0 {
-		return th.Render(textenc.FitWidth(prefix+nameLabel, width), th.Fg, bg, false)
-	}
+	avail := width - textenc.Width(p.badge)
+	badgeFg := th.GitColor(row.Item.Status.Letter())
 
 	nameFg := th.Fg
 	if selected && focused {
@@ -973,20 +993,14 @@ func (m Model) renderRow(idx int, row Row, width int, focused, hoverEnabled bool
 	}
 	dirFg := th.MutedFg
 
-	prefixW := textenc.Width(prefix)
-	nameW := textenc.Width(nameLabel)
-
+	left := p.prefix + p.name
 	var leftRendered string
-	if dir == "" || prefixW+nameW+2 >= avail {
-		leftText := textenc.FitWidth(prefix+nameLabel, avail)
-		leftRendered = th.Render(leftText, nameFg, bg, false)
+	if p.dir == "" {
+		leftRendered = th.Render(textenc.FitWidth(left, avail), nameFg, bg, false)
 	} else {
-		dirText := "  " + textenc.SanitizeSingleLine(dir)
-		remW := avail - prefixW - nameW
-		dirFit := textenc.FitWidth(dirText, remW)
-		leftRendered = th.Render(prefix+nameLabel, nameFg, bg, false) +
-			th.Render(dirFit, dirFg, bg, false)
+		leftRendered = th.Render(left, nameFg, bg, false) +
+			th.Render(textenc.FitWidth(p.dir, avail-textenc.Width(left)), dirFg, bg, false)
 	}
 
-	return leftRendered + th.Render(badge, badgeFg, bg, false)
+	return leftRendered + th.Render(p.badge, badgeFg, bg, false)
 }

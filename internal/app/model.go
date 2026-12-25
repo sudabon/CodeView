@@ -645,7 +645,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.sel.pressed || (msg.Button != tea.MouseLeft && msg.Button != tea.MouseNone) {
 			return m, nil
 		}
-		_, cmd := m.endPress(msg.X, msg.Y)
+		press := m.sel
+		wasDrag, cmd := m.endPress(msg.X, msg.Y)
+		if !wasDrag && press.area == areaSidebar {
+			return m.clickSidebar(press.pressX, press.pressY)
+		}
 		return m, cmd
 
 	case tea.MouseWheelMsg:
@@ -1632,18 +1636,7 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 
 	case layout.RegionSidebar:
 		m.Focus = FocusSidebar
-		if m.ActivityBar.Active == activitybar.ViewSCM {
-			var act scm.Action
-			m.SCM, act = m.SCM.HandleClick(relX, relY, r.Sidebar.W, scm.ViewportHeight(r.Sidebar.H), m.Icons)
-			return m, m.applySCMAction(act, r)
-		}
-		if m.ActivityBar.Active == activitybar.ViewExplorer {
-			var cmd tea.Cmd
-			var act explorer.Action
-			m.Explorer, cmd, act = m.Explorer.HandleClick(relX, relY, r.Sidebar.W, m.treeViewportHeight(r), m.Icons)
-			actCmd := m.applyExplorerAction(act, r)
-			return m, tea.Batch(cmd, actCmd)
-		}
+		m.beginPress(areaSidebar, msg.X, msg.Y)
 		return m, nil
 
 	case layout.RegionTabBar:
@@ -1705,6 +1698,29 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	return m, nil
+}
+
+// clickSidebar performs a click on the sidebar at screen cell (x, y). It runs when
+// the button is released, because a press may still turn into a text selection.
+func (m Model) clickSidebar(x, y int) (tea.Model, tea.Cmd) {
+	r := m.CurrentRects()
+	reg, relX, relY := r.HitTest(x, y)
+	if reg != layout.RegionSidebar {
+		return m, nil
+	}
+	switch m.ActivityBar.Active {
+	case activitybar.ViewSCM:
+		var act scm.Action
+		m.SCM, act = m.SCM.HandleClick(relX, relY, r.Sidebar.W, scm.ViewportHeight(r.Sidebar.H), m.Icons)
+		return m, m.applySCMAction(act, r)
+	case activitybar.ViewExplorer:
+		var cmd tea.Cmd
+		var act explorer.Action
+		m.Explorer, cmd, act = m.Explorer.HandleClick(relX, relY, r.Sidebar.W, m.treeViewportHeight(r), m.Icons)
+		actCmd := m.applyExplorerAction(act, r)
+		return m, tea.Batch(cmd, actCmd)
+	}
 	return m, nil
 }
 
@@ -1863,6 +1879,7 @@ func (m Model) RenderString() string {
 			)
 		}
 		sbLines = strings.Split(sbView, "\n")
+		m.paintSelection(areaSidebar, sbLines)
 	}
 
 	if !r.Border.Empty() {

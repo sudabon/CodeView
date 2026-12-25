@@ -12,6 +12,7 @@ import (
 	"github.com/sudabon/codeview/internal/i18n"
 	"github.com/sudabon/codeview/internal/layout"
 	"github.com/sudabon/codeview/internal/selection"
+	"github.com/sudabon/codeview/internal/sidebar/activitybar"
 	"github.com/sudabon/codeview/internal/theme"
 )
 
@@ -20,6 +21,7 @@ type selectArea int
 
 const (
 	areaNone selectArea = iota
+	areaSidebar
 	areaEditor
 )
 
@@ -44,7 +46,18 @@ type textSelection struct {
 // area shows nothing selectable.
 func (m Model) selectSurface(area selectArea) (selection.Surface, layout.Rect, string) {
 	r := m.CurrentRects()
-	if area == areaEditor && !r.Content.Empty() {
+	switch {
+	case area == areaSidebar && !r.Sidebar.Empty():
+		rect := r.Sidebar
+		switch m.ActivityBar.Active {
+		case activitybar.ViewExplorer:
+			rect.H = min(rect.H, 2+m.treeViewportHeight(r)) // leaves out the filter input
+			return m.Explorer.Selectable(m.Icons), rect, "explorer"
+		case activitybar.ViewSCM:
+			return m.SCM.Selectable(m.Icons), rect, "scm"
+		}
+
+	case area == areaEditor && !r.Content.Empty():
 		rect := r.Content
 		rect.H = m.editorContentHeight(r)
 		if tab, ok := m.Tabs.ActiveTab(); ok {
