@@ -647,12 +647,8 @@ func (m Model) View(width, height int, focused bool, hoverEnabled bool, filterRo
 
 	// Row 1: Uppercase root folder row
 	if height >= 2 {
-		chev := icons.ChevronShut
-		if m.Tree.Root.Expanded {
-			chev = icons.ChevronOpen
-		}
-		rootName := strings.ToUpper(textenc.SanitizeSingleLine(m.Tree.Root.Name))
-		rootText := textenc.FitWidth(" "+chev+" "+rootName, width)
+		lead, rootName := m.rootParts(icons)
+		rootText := textenc.FitWidth(lead+rootName, width)
 		lines[1] = th.Render(rootText, th.Fg, th.SidebarBg, true)
 	}
 
@@ -744,23 +740,24 @@ func gitStatusColor(th theme.Theme, st git.FileStatus) color.Color {
 	return th.Fg
 }
 
-func (m Model) renderRow(idx int, row fstree.Row, width int, focused, hoverEnabled bool, th theme.Theme, icons theme.IconSet) string {
-	indent := strings.Repeat(" ", row.Depth*2)
-	var text string
-	fg := th.Fg
-	bg := th.SidebarBg
-	var badge string
-	var badgeFg color.Color
-	hasGitColor := false
+// rootParts splits the root folder row into its decoration and its name.
+func (m Model) rootParts(icons theme.IconSet) (lead, name string) {
+	chev := icons.ChevronShut
+	if m.Tree.Root.Expanded {
+		chev = icons.ChevronOpen
+	}
+	return " " + chev + " ", strings.ToUpper(textenc.SanitizeSingleLine(m.Tree.Root.Name))
+}
 
+// rowParts splits a row into the decoration before its text, the text itself, and
+// the decoration after it.
+func (m Model) rowParts(row fstree.Row, icons theme.IconSet) (lead, label, tail string) {
+	indent := " " + strings.Repeat(" ", row.Depth*2)
 	switch row.Kind {
 	case fstree.RowLoading:
-		text = " " + indent + "  " + icons.Loading
-		fg = th.MutedFg
+		return indent + "  " + icons.Loading, "", ""
 	case fstree.RowError:
-		reason := formatReadErr(row.Err)
-		text = " " + indent + "  " + m.Cat.Tf(i18n.KeyExplorerUnreadable, reason)
-		fg = th.MutedFg
+		return indent + "  ", m.Cat.Tf(i18n.KeyExplorerUnreadable, formatReadErr(row.Err)), ""
 	default:
 		var prefix string
 		if row.Node.IsDir {
@@ -782,23 +779,47 @@ func (m Model) renderRow(idx int, row fstree.Row, width int, focused, hoverEnabl
 				prefix += fi + " "
 			}
 		}
-		label := textenc.SanitizeSingleLine(row.Label)
 		if row.Node.IsSymlink {
-			label += " " + icons.Symlink
+			tail = " " + icons.Symlink
 		}
-		text = " " + indent + prefix + label
+		return indent + prefix, textenc.SanitizeSingleLine(row.Label), tail
+	}
+}
 
+// rowBadge returns the git status marker drawn at the right edge of a row, with
+// its padding, or "".
+func (m Model) rowBadge(row fstree.Row, icons theme.IconSet) string {
+	badge := ""
+	if st, _ := m.rowGitStatus(row); st != git.StatusNone {
+		badge = st.Letter()
+		if row.Node.IsDir {
+			badge = icons.Dot
+		}
+	}
+	if badge == "" {
+		return ""
+	}
+	return " " + badge + " "
+}
+
+func (m Model) renderRow(idx int, row fstree.Row, width int, focused, hoverEnabled bool, th theme.Theme, icons theme.IconSet) string {
+	lead, label, tail := m.rowParts(row, icons)
+	text := lead + label + tail
+	fg := th.Fg
+	bg := th.SidebarBg
+	var badgeFg color.Color
+	hasGitColor := false
+
+	switch row.Kind {
+	case fstree.RowLoading, fstree.RowError:
+		fg = th.MutedFg
+	default:
 		if m.GitEnabled {
 			st, ignored := m.rowGitStatus(row)
 			if st != git.StatusNone {
 				fg = gitStatusColor(th, st)
 				badgeFg = fg
 				hasGitColor = true
-				if row.Node.IsDir {
-					badge = icons.Dot
-				} else {
-					badge = st.Letter()
-				}
 			} else if ignored && m.DimIgnored {
 				fg = th.GitIgnoredFg
 				hasGitColor = true
@@ -819,13 +840,9 @@ func (m Model) renderRow(idx int, row fstree.Row, width int, focused, hoverEnabl
 		bg = th.ListHoverBg
 	}
 
-	if badge == "" {
-		return th.Render(textenc.FitWidth(text, width), fg, bg, false)
-	}
-
-	badgeSuffix := " " + badge + " "
+	badgeSuffix := m.rowBadge(row, icons)
 	badgeW := textenc.Width(badgeSuffix)
-	if badgeW >= width {
+	if badgeW == 0 || badgeW >= width {
 		return th.Render(textenc.FitWidth(text, width), fg, bg, false)
 	}
 	leftW := width - badgeW

@@ -267,7 +267,16 @@ func TestM4StageUnstageDiscardAndDiffTabRefresh(t *testing.T) {
 	}
 	// "(+)" sits immediately before " (discard) " -> right edge - 1 - 9 - 1 - 3
 	plusX := r.Sidebar.X + r.Sidebar.W - 1 - len("(discard)") - 1 - 2
-	cmd := h.send(tea.MouseClickMsg{X: plusX, Y: r.Sidebar.Y + 2 + changesHdrIdx, Button: tea.MouseLeft})
+	// Pressing (+) and moving away before releasing cancels it.
+	headerY := r.Sidebar.Y + 2 + changesHdrIdx
+	h.send(tea.MouseClickMsg{X: plusX, Y: headerY, Button: tea.MouseLeft})
+	h.send(tea.MouseMotionMsg{X: plusX - 4, Y: headerY, Button: tea.MouseLeft})
+	unstaged := len(h.m.GitStatus.Changes)
+	if cancelled := h.send(tea.MouseReleaseMsg{X: plusX - 4, Y: headerY, Button: tea.MouseLeft}); cancelled != nil || unstaged == 0 {
+		t.Fatalf("dragging off (+) must not stage anything (cmd=%v, unstaged=%d)", cancelled != nil, unstaged)
+	}
+
+	cmd := h.click(plusX, headerY)
 	h.execAll(cmd)
 	if len(h.m.GitStatus.Changes) != 0 {
 		t.Fatalf("clicking (+) should stage all Changes, remaining=%+v", h.m.GitStatus.Changes)
@@ -281,7 +290,7 @@ func TestM4StageUnstageDiscardAndDiffTabRefresh(t *testing.T) {
 		}
 	}
 	minusX := r.Sidebar.X + r.Sidebar.W - 2
-	cmd = h.send(tea.MouseClickMsg{X: minusX, Y: r.Sidebar.Y + 2 + stagedHdrIdx, Button: tea.MouseLeft})
+	cmd = h.click(minusX, r.Sidebar.Y+2+stagedHdrIdx)
 	h.execAll(cmd)
 	if len(h.m.GitStatus.StagedChanges) != 0 {
 		t.Fatalf("clicking (-) should unstage all Staged Changes, remaining=%+v", h.m.GitStatus.StagedChanges)

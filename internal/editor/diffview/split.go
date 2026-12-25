@@ -94,14 +94,19 @@ func BuildSplitRows(rows []DiffLine, fullFile bool) []SplitRow {
 	return out
 }
 
-func (m Model) renderSplitContent(lines []string, startRowY, width, height int, th theme.Theme) string {
-	if width < 10 {
-		// Too narrow for split even if forced; fall back cleanly to unified.
-		return m.renderUnifiedBody(lines, startRowY, width, height, th)
-	}
+// splitGeometry holds the column widths of the side-by-side layout. One divider
+// cell separates the two sides.
+type splitGeometry struct {
+	leftW, rightW             int
+	oldDigits, newDigits      int
+	leftGutterW, rightGutterW int
+	leftBodyW, rightBodyW     int
+}
 
-	leftW := (width - 1) / 2
-	rightW := width - 1 - leftW
+func (m Model) splitGeometry(width int) splitGeometry {
+	var g splitGeometry
+	g.leftW = (width - 1) / 2
+	g.rightW = width - 1 - g.leftW
 
 	maxOld, maxNew := 1, 1
 	for _, sr := range m.SplitRows {
@@ -112,13 +117,22 @@ func (m Model) renderSplitContent(lines []string, startRowY, width, height int, 
 			maxNew = sr.Right.NewLine
 		}
 	}
-	oldDigits := max(len(strconv.Itoa(maxOld)), 3)
-	newDigits := max(len(strconv.Itoa(maxNew)), 3)
+	g.oldDigits = max(len(strconv.Itoa(maxOld)), 3)
+	g.newDigits = max(len(strconv.Itoa(maxNew)), 3)
 	// Side gutter: " " + digits + " " + sign(1) + " "
-	leftGutterW := 1 + oldDigits + 1 + 1 + 1
-	rightGutterW := 1 + newDigits + 1 + 1 + 1
-	leftBodyW := max(leftW-leftGutterW, 0)
-	rightBodyW := max(rightW-rightGutterW, 0)
+	g.leftGutterW = 1 + g.oldDigits + 1 + 1 + 1
+	g.rightGutterW = 1 + g.newDigits + 1 + 1 + 1
+	g.leftBodyW = max(g.leftW-g.leftGutterW, 0)
+	g.rightBodyW = max(g.rightW-g.rightGutterW, 0)
+	return g
+}
+
+func (m Model) renderSplitContent(lines []string, startRowY, width, height int, th theme.Theme) string {
+	if !m.showsSplit(width) {
+		// Too narrow for split even if forced; fall back cleanly to unified.
+		return m.renderUnifiedBody(lines, startRowY, width, height, th)
+	}
+	g := m.splitGeometry(width)
 
 	divider := th.Render("│", th.BorderFg, th.EditorBg, false)
 
@@ -152,8 +166,8 @@ func (m Model) renderSplitContent(lines []string, startRowY, width, height int, 
 		}
 
 		rowMatches := matchesByRow[i]
-		leftVisual := renderSplitSide(sr.Left, true, oldDigits, leftGutterW, leftBodyW, leftW, isCur, m.Wrap, m.ScrollX, m.TabSize, rowMatches, th)
-		rightVisual := renderSplitSide(sr.Right, false, newDigits, rightGutterW, rightBodyW, rightW, isCur, m.Wrap, m.ScrollX, m.TabSize, rowMatches, th)
+		leftVisual := renderSplitSide(sr.Left, true, g.oldDigits, g.leftGutterW, g.leftBodyW, g.leftW, isCur, m.Wrap, m.ScrollX, m.TabSize, rowMatches, th)
+		rightVisual := renderSplitSide(sr.Right, false, g.newDigits, g.rightGutterW, g.rightBodyW, g.rightW, isCur, m.Wrap, m.ScrollX, m.TabSize, rowMatches, th)
 
 		visCount := max(len(leftVisual), len(rightVisual))
 		if visCount < 1 {
@@ -164,12 +178,12 @@ func (m Model) renderSplitContent(lines []string, startRowY, width, height int, 
 			if v < len(leftVisual) {
 				lStr = leftVisual[v]
 			} else {
-				lStr = renderSplitPadLine(sr.Left, leftGutterW, leftBodyW, leftW, isCur, th)
+				lStr = renderSplitPadLine(sr.Left, g.leftGutterW, g.leftBodyW, g.leftW, isCur, th)
 			}
 			if v < len(rightVisual) {
 				rStr = rightVisual[v]
 			} else {
-				rStr = renderSplitPadLine(sr.Right, rightGutterW, rightBodyW, rightW, isCur, th)
+				rStr = renderSplitPadLine(sr.Right, g.rightGutterW, g.rightBodyW, g.rightW, isCur, th)
 			}
 			lines[rowY] = lStr + divider + rStr
 			rowY++
