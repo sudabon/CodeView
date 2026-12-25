@@ -652,13 +652,20 @@ func (m Model) ClickRowWithWidth(localY, editorW, viewportH int) Model {
 	if n == 0 {
 		return m
 	}
-	headerRows := m.headerRowCount()
-	rel := localY - headerRows
+	rel := localY - m.headerRowCount()
 	if rel < 0 {
 		return m
 	}
-	idx := m.ScrollY + rel
-	if idx >= 0 && idx < n {
+	rowLines := m.rowLines(editorW)
+	idx := max(m.ScrollY, 0)
+	for ; idx < n; idx++ {
+		h := rowLines(idx)
+		if rel < h {
+			break
+		}
+		rel -= h
+	}
+	if idx < n {
 		m.CursorRow = idx
 		m.ensureVisibleIn(editorW, m.bodyRows(viewportH))
 	}
@@ -770,9 +777,9 @@ func (m Model) ViewContent(width, height int, th theme.Theme) string {
 	return m.renderUnifiedBody(lines, rowY, width, height, th)
 }
 
-func (m Model) renderUnifiedBody(lines []string, rowY, width, height int, th theme.Theme) string {
-
-	// Compute old/new line number column widths.
+// unifiedGutter computes the old/new line number column widths and the width of
+// the whole gutter: " " + oldDigits + " " + newDigits + " " + sign(1) + " ".
+func (m Model) unifiedGutter() (oldDigits, newDigits, gutterW int) {
 	maxOld, maxNew := 1, 1
 	for _, r := range m.Rows {
 		if r.OldLine > maxOld {
@@ -782,10 +789,13 @@ func (m Model) renderUnifiedBody(lines []string, rowY, width, height int, th the
 			maxNew = r.NewLine
 		}
 	}
-	oldDigits := max(len(strconv.Itoa(maxOld)), 3)
-	newDigits := max(len(strconv.Itoa(maxNew)), 3)
-	// Gutter layout: " " + oldDigits + " " + newDigits + " " + sign(1) + " "
-	gutterW := 1 + oldDigits + 1 + newDigits + 1 + 1 + 1
+	oldDigits = max(len(strconv.Itoa(maxOld)), 3)
+	newDigits = max(len(strconv.Itoa(maxNew)), 3)
+	return oldDigits, newDigits, 1 + oldDigits + 1 + newDigits + 1 + 1 + 1
+}
+
+func (m Model) renderUnifiedBody(lines []string, rowY, width, height int, th theme.Theme) string {
+	oldDigits, newDigits, gutterW := m.unifiedGutter()
 	bodyW := max(width-gutterW, 0)
 
 	// Index search matches by row for fast lookup.
