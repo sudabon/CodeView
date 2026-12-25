@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
@@ -393,5 +394,32 @@ func TestSidebarSelectionDroppedWhenViewChanges(t *testing.T) {
 	h.press("2")
 	if h.highlighted() != "" || h.m.sel.active {
 		t.Errorf("another view is shown, highlight = %q", h.highlighted())
+	}
+}
+
+func TestLargeSelectionKeepsKeysResponsive(t *testing.T) {
+	const lines, limit = 100_000, 100 * time.Millisecond
+	h := newSelectHarness(t, 120, 40, nil)
+	big := filepath.Join(h.root, "big.go")
+	content := strings.Repeat("\tx := compute(1, 2) // 日本語\n", lines)
+	if err := os.WriteFile(big, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.execImmediate(h.m.openPinnedFile(big))
+	c := h.m.CurrentRects().Content
+	h.mouseDown(c.X+gutter, c.Y)
+	h.press("G")
+	h.mouseUp(c.X+c.W-1, c.Y+c.H-1)
+	if got := strings.TrimSuffix(h.copied, "\n"); got != strings.TrimSuffix(content, "\n") {
+		t.Fatalf("copied %d bytes, want the whole file (%d bytes)", len(h.copied), len(content))
+	}
+	best := time.Hour
+	for range 3 {
+		start := time.Now()
+		h.press("k")
+		best = min(best, time.Since(start))
+	}
+	if best > limit {
+		t.Errorf("a key press took %v with %d lines selected, want at most %v", best, lines, limit)
 	}
 }

@@ -122,6 +122,9 @@ func covered(raw string, tabSize, start, end int) (b0, b1, c0, c1 int) {
 
 // Slice returns the source text of raw that overlaps display columns [start, end).
 func Slice(raw string, tabSize, start, end int) string {
+	if start <= 0 && end >= EndOfRow {
+		return raw // the common case in long selections
+	}
 	b0, b1, _, _ := covered(raw, tabSize, start, end)
 	return raw[b0:b1]
 }
