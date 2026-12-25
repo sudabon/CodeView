@@ -43,6 +43,7 @@ func TestDarkPaletteAndPaintBackground(t *testing.T) {
 		"ListInactiveSelectionBg": transparent.ListInactiveSelectionBg,
 		"ListHoverBg":             transparent.ListHoverBg,
 		"CursorLineBg":            transparent.CursorLineBg,
+		"TextSelectionBg":         transparent.TextSelectionBg,
 	}
 	for name, val := range bgFields {
 		if _, ok := val.(lipgloss.NoColor); !ok {

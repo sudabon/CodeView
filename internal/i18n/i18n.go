@@ -70,6 +70,7 @@ const (
 	KeyToastCmdNotFound     Key = "toast.cmd_not_found"
 	KeyToastOpenFailed      Key = "toast.open_failed"
 	KeyToastCopied          Key = "toast.copied"
+	KeyToastCopiedLines     Key = "toast.copied_lines"
 	KeyToastCopyFailed      Key = "toast.copy_failed"
 	KeyCLITTYRequired       Key = "cli.tty_required"
 
@@ -226,6 +227,7 @@ var allKeys = []Key{
 	KeyToastCmdNotFound,
 	KeyToastOpenFailed,
 	KeyToastCopied,
+	KeyToastCopiedLines,
 	KeyToastCopyFailed,
 	KeyCLITTYRequired,
 	KeyHelpTitle,
@@ -380,6 +382,7 @@ var jaCatalog = map[Key]string{
 	KeyToastCmdNotFound:     "コマンドが見つかりません: %s",
 	KeyToastOpenFailed:      "外部エディタの起動に失敗しました: %s",
 	KeyToastCopied:          "コピーしました: %s",
+	KeyToastCopiedLines:     "%d行コピーしました",
 	KeyToastCopyFailed:      "クリップボードへコピーできません: %s",
 	KeyCLITTYRequired:       "codeview は対話端末で実行してください",
 
@@ -539,6 +542,7 @@ var enCatalog = map[Key]string{
 	KeyToastCmdNotFound:     "Command not found: %s",
 	KeyToastOpenFailed:      "Failed to launch external editor: %s",
 	KeyToastCopied:          "Copied: %s",
+	KeyToastCopiedLines:     "Copied %d lines",
 	KeyToastCopyFailed:      "Failed to copy to clipboard: %s",
 	KeyCLITTYRequired:       "codeview must be run in an interactive terminal",
 

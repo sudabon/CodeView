@@ -168,6 +168,7 @@ type Model struct {
 	draggingBorder bool
 	dragStartX     int
 	dragStartWidth int
+	sel            textSelection
 }
 
 // New constructs a new root Model ready for tea.NewProgram or direct test execution.
@@ -421,6 +422,20 @@ func (m Model) editorContentHeight(r layout.Rects) int {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	defer CapturePanic(m.Logger)
 
+	next, cmd := m.update(msg)
+	switch msg.(type) {
+	case tea.MouseMotionMsg, tea.MouseWheelMsg:
+		// Frequent, and they never change what the selected text says.
+		return next, cmd
+	}
+	if nm, ok := next.(Model); ok {
+		nm.reconcileSelection()
+		return nm, cmd
+	}
+	return next, cmd
+}
+
+func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if _, ok := msg.(termcap.ThemeWaitTimeoutMsg); ok {
 		m.themeWaiting = false
 		return m, nil
@@ -627,7 +642,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.draggingBorder = false
-		return m, nil
+		if !m.sel.pressed || (msg.Button != tea.MouseLeft && msg.Button != tea.MouseNone) {
+			return m, nil
+		}
+		_, cmd := m.endPress(msg.X, msg.Y)
+		return m, cmd
 
 	case tea.MouseWheelMsg:
 		if !m.Cfg.UI.Mouse {
@@ -684,6 +703,11 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 
+	// Terminals that do not handle Cmd+C themselves pass it on.
+	if m.sel.active && !m.sel.pressed && msg.String() == "super+c" {
+		return m, m.copySelection()
+	}
+
 	r := m.CurrentRects()
 
 	// 1. Overlay / modal / input bar takes priority over global and component keys.
@@ -736,6 +760,11 @@ func (m Model) handleKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.EditorInput.Active() {
 			return m.handleEditorInput(msg, r)
 		}
+	}
+
+	if m.sel.active && msg.String() == "esc" {
+		m.sel = textSelection{}
+		return m, nil
 	}
 
 	// 2. Global keys.
@@ -1403,6 +1432,11 @@ func (m *Model) copyActiveEditorPath() tea.Cmd {
 }
 
 func (m *Model) copyText(text string) tea.Cmd {
+	return m.copyTextWithNotice(text, m.Cat.Tf(i18n.KeyToastCopied, text))
+}
+
+// copyTextWithNotice copies text and shows notice once that has succeeded.
+func (m *Model) copyTextWithNotice(text, notice string) tea.Cmd {
 	clipCmd, err := opener.CopyToClipboard(text, m.Caps.SupportsOSC52(), m.ClipboardDeps)
 	if err != nil {
 		var toastCmd tea.Cmd
@@ -1410,7 +1444,7 @@ func (m *Model) copyText(text string) tea.Cmd {
 		return toastCmd
 	}
 	var toastCmd tea.Cmd
-	m.Toast, toastCmd = m.Toast.Show(m.Cat.Tf(i18n.KeyToastCopied, text), overlay.ToastSuccess)
+	m.Toast, toastCmd = m.Toast.Show(notice, overlay.ToastSuccess)
 	return tea.Batch(clipCmd, toastCmd)
 }
 
@@ -1506,6 +1540,9 @@ func (m Model) loadFileCmdWithGen(absPath string, gen uint64) tea.Cmd {
 }
 
 func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
+	if msg.Button == tea.MouseLeft {
+		m.sel = textSelection{}
+	}
 	if m.Focus == FocusOverlay && m.Confirm.Active() {
 		if msg.Button == tea.MouseLeft {
 			var res *overlay.ConfirmResultMsg
@@ -1647,6 +1684,7 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 
 	case layout.RegionEditor:
 		m.Focus = FocusEditor
+		m.beginPress(areaEditor, msg.X, msg.Y)
 		if av := m.ActiveViewer(); av != nil {
 			*av = av.ClickRowWithWidth(relY, r.Content.W, m.editorContentHeight(r))
 		} else if ad := m.ActiveDiff(); ad != nil {
@@ -1682,6 +1720,16 @@ func (m Model) handleMouseMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
 			w = layout.SidebarMaxWidth
 		}
 		m.LayoutState.SidebarWidth = w
+		return m, nil
+	}
+
+	if m.sel.pressed {
+		if msg.Button == tea.MouseNone {
+			// The release never arrived: settle for what was selected so far.
+			_, cmd := m.finishPress()
+			return m, cmd
+		}
+		m.dragTo(msg.X, msg.Y)
 		return m, nil
 	}
 
@@ -1850,11 +1898,14 @@ func (m Model) RenderString() string {
 			if m.EditorInput.Active() && contentH > 1 {
 				contentH--
 			}
+			var content []string
 			if isDiffTab {
-				edLines = append(edLines, strings.Split(activeTab.Diff.ViewContent(r.Content.W, contentH, m.Theme), "\n")...)
+				content = strings.Split(activeTab.Diff.ViewContent(r.Content.W, contentH, m.Theme), "\n")
 			} else {
-				edLines = append(edLines, strings.Split(curViewer.ViewContent(r.Content.W, contentH, m.Theme), "\n")...)
+				content = strings.Split(curViewer.ViewContent(r.Content.W, contentH, m.Theme), "\n")
 			}
+			m.paintSelection(areaEditor, content)
+			edLines = append(edLines, content...)
 			if m.EditorInput.Active() {
 				edLines = append(edLines, m.EditorInput.View(r.Content.W, m.Theme))
 			}

@@ -47,6 +47,7 @@ type Theme struct {
 	CursorLineBg            color.Color
 	SearchMatchBg           color.Color
 	SearchCurrentBg         color.Color
+	TextSelectionBg         color.Color // text selected with the mouse
 
 	// Status / feedback
 	ErrorFg   color.Color
@@ -125,6 +126,7 @@ func Dark(paintBackground bool) Theme {
 		CursorLineBg:            lipgloss.Color("#2A2D2E"),
 		SearchMatchBg:           lipgloss.Color("#515C6A"),
 		SearchCurrentBg:         lipgloss.Color("#9E6A03"),
+		TextSelectionBg:         lipgloss.Color("#264F78"),
 
 		ErrorFg:   lipgloss.Color("#F14C4C"),
 		SuccessFg: lipgloss.Color("#89D185"),
@@ -197,6 +199,7 @@ func Light(paintBackground bool) Theme {
 		CursorLineBg:            lipgloss.Color("#F5F5F5"),
 		SearchMatchBg:           lipgloss.Color("#F5C6A5"),
 		SearchCurrentBg:         lipgloss.Color("#E2B714"),
+		TextSelectionBg:         lipgloss.Color("#ADD6FF"),
 
 		ErrorFg:   lipgloss.Color("#E51400"),
 		SuccessFg: lipgloss.Color("#388A34"),
@@ -247,6 +250,7 @@ func clearBackgrounds(t *Theme) {
 	t.CursorLineBg = no
 	t.SearchMatchBg = no
 	t.SearchCurrentBg = no
+	t.TextSelectionBg = no
 }
 
 // Plain returns a colorless theme suitable for deterministic golden tests.
@@ -283,6 +287,7 @@ func Plain() Theme {
 		CursorLineBg:            no,
 		SearchMatchBg:           no,
 		SearchCurrentBg:         no,
+		TextSelectionBg:         no,
 		ErrorFg:                 no,
 		SuccessFg:               no,
 		WarningFg:               no,
