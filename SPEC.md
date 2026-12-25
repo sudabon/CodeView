@@ -897,7 +897,7 @@ codeview/
 | 操作テスト | Bubble Tea v2 に対応したテスト用ハーネス(teatest 相当)でキー入力の流れを再生し、最終状態を検証 |
 | 手動確認 | §14.2 の表を3端末で確認。あわせて、Claude Code が別タブでファイルを書き換えたときに自動で反映されるかを確認 |
 
-CI(GitHub Actions)は macOS と Ubuntu で `go test ./...`、`go vet`、`staticcheck` を回す。
+CI(GitHub Actions)は Ubuntu で `go test ./...`、`go vet`、`staticcheck` を回す。
 
 ---
 
